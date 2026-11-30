@@ -13,7 +13,6 @@ from panel.viewable import Viewer
 
 from waveform_editor.gui.settings import nice_mode_toggle
 from waveform_editor.gui.shape_editor.coil_currents import CoilCurrents
-from waveform_editor.gui.shape_editor.display_settings import DisplaySettings
 from waveform_editor.gui.shape_editor.metrics import Metrics
 from waveform_editor.gui.shape_editor.nice_plotter import NicePlotter
 from waveform_editor.gui.shape_editor.plasma_properties import PlasmaProperties
@@ -48,8 +47,8 @@ MAX_BOUNDARY_POINTS = 5000
 
 class ShapeEditor(Viewer):
     MAX_LOG_LINES = 10000
-    # Pixels below the top of the plot that are not its frame, of its axis
-    BELOW_PLOT = 340
+    # Share of the window height the plot is fitted to
+    PLOT_HEIGHT = 0.7
     PLOT_OFFSET = (275, 96)
     # Seconds the inputs must be unchanged before auto run runs NICE again
     AUTO_RUN_DELAY = 0.3
@@ -79,8 +78,7 @@ class ShapeEditor(Viewer):
             on_output=self.terminal.write,
             on_run_finished=self._on_nice_run_finished,
         )
-        display_settings = DisplaySettings()
-        self.plasma_shape = PlasmaShape(display_settings)
+        self.plasma_shape = PlasmaShape()
         self.plasma_properties = PlasmaProperties()
         self.coil_currents = CoilCurrents()
         # Only a converged result can be a reference shape
@@ -94,7 +92,6 @@ class ShapeEditor(Viewer):
         )
         self.plasma_properties.param.watch(self._scale_coil_currents, "ip")
         self.nice_plotter = NicePlotter(
-            display_settings=display_settings,
             communicator=self.communicator,
             plasma_shape=self.plasma_shape,
             plasma_properties=self.plasma_properties,
@@ -266,7 +263,7 @@ class ShapeEditor(Viewer):
         if left is not None:
             self.PLOT_OFFSET = (left - plot.frame_width, top)
         left, top = self.PLOT_OFFSET
-        plot.fit(width - left - event.obj.min_right, height - top - self.BELOW_PLOT)
+        plot.fit(width - left - event.obj.min_right, height * self.PLOT_HEIGHT)
 
     def _missing_inputs(self, is_inverse, has_shape, has_properties, has_settings):
         """What is missing to run NICE, empty when nothing is."""

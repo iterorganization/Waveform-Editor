@@ -18,11 +18,10 @@ from imas.ids_toplevel import IDSToplevel
 from panel.viewable import Viewer
 
 from waveform_editor.gui.shape_editor.coil_currents import current_limit
-from waveform_editor.gui.shape_editor.display_settings import DisplaySettings
 from waveform_editor.gui.shape_editor.plasma_properties import PlasmaProperties
 from waveform_editor.gui.shape_editor.plasma_shape import PlasmaShape
 from waveform_editor.gui.util import STYLES
-from waveform_editor.settings import NiceSettings, settings
+from waveform_editor.settings import DisplaySettings, NiceSettings, settings
 from waveform_editor.shape_editor.flux import flux_contours, flux_grid, has_flux_map
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration
@@ -135,6 +134,7 @@ class NicePlotter(Viewer):
     def __init__(self, **params):
         super().__init__(**params)
         self.nice_settings = settings.nice
+        self.display_settings = settings.display
         self._figure = None
         self.nice_settings.param.watch(self._apply_machine_ranges, "machine_preset")
         self.param.watch(self._apply_machine_ranges, "wall")
@@ -144,6 +144,7 @@ class NicePlotter(Viewer):
             # Bokeh only toggles a tool that has a callback
             callback=CustomJS(code=""),
             active_callback="auto",
+            active=True,
         )
         self._zoom_tool.on_change("active", self._on_zoom_toggled)
         self._apply_machine_ranges()
@@ -154,9 +155,8 @@ class NicePlotter(Viewer):
             frame_width=self.frame_width,
             frame_height=self.frame_height,
             title="",
-            xlabel="r [m]",
-            ylabel="z [m]",
-            fontsize={"labels": 15, "ticks": 11},
+            labelled=[],
+            fontsize={"ticks": 11},
             hooks=[self._capture_figure],
         )
         self.CONTOUR_OPTS = hv.opts.Contours(
@@ -164,6 +164,10 @@ class NicePlotter(Viewer):
             colorbar=True,
             tools=["hover"],
             colorbar_opts={"title": "Poloidal flux [Wb]"},
+            # Set a hook rather than colorbar=show_colorbar, as HoloViews only
+            # creates the colorbar when the plot is first drawn and ignores later
+            # changes to it
+            hooks=[self._show_colorbar],
             show_legend=False,
         )
         self.CONTOUR_ON_HEATMAP_OPTS = hv.opts.Contours(
@@ -185,9 +189,12 @@ class NicePlotter(Viewer):
                 ("psi", "@image{0.000} Wb"),
             ],
             colorbar_opts={"title": "Poloidal flux [Wb]"},
+            hooks=[self._show_colorbar],
             show_legend=False,
         )
-        self.TARGET_SHAPE_OPTS = hv.opts.Curve(color="blue")
+        self.TARGET_SHAPE_OPTS = hv.opts.Curve(
+            color="blue", line_dash="solid", line_width=2
+        )
         # Static on purpose. The draw tool binds to this element's renderer, and
         # redrawing it either breaks the binding or feeds edits back into redraws.
         self.editable_points = hv.Points([], kdims=["r", "z"], vdims=["weight"]).opts(
@@ -322,11 +329,19 @@ class NicePlotter(Viewer):
         # Scrolling over an axis would zoom only that axis, stretching the machine
         for tool in plot.state.select(WheelZoomTool):
             tool.zoom_on_axis = False
-        # The zoom button replaces these, as these would not keep aspect ratio
-        unwanted = (BoxZoomTool, ResetTool)
+        for tool in plot.state.select(BoxZoomTool):
+            tool.match_aspect = True
+        # The zoom button replaces it, as it would not keep the aspect ratio
         toolbar = plot.state.toolbar
-        tools = [t for t in toolbar.tools if not isinstance(t, unwanted)]
+        tools = [t for t in toolbar.tools if not isinstance(t, ResetTool)]
         toolbar.tools = [*tools, self._zoom_tool]
+        plot.state.min_border = 5
+        self._apply_machine_ranges()
+
+    def _show_colorbar(self, plot, element):
+        """Show or hide the colorbar of the plot"""
+        if (colorbar := plot.handles.get("colorbar")) is not None:
+            colorbar.visible = self.display_settings.show_colorbar
 
     def _machine_ranges(self):
         """The r and z range of the machine of the selected preset, or of its limiter
@@ -402,8 +417,9 @@ class NicePlotter(Viewer):
         can_zoom = self._limiter_ranges() is not None
         self._zoom_tool.visible = can_zoom
         if not can_zoom:
-            # Else showing it again, for another wall, would zoom in at once
             self._zoom_tool.active = False
+        elif event is not None:
+            self._zoom_tool.active = True
         if self._figure is not None:
             r_range, z_range = self._machine_ranges()
             self._figure.x_range.start, self._figure.x_range.end = r_range
@@ -594,6 +610,7 @@ class NicePlotter(Viewer):
         "communicator.pf_active",
         "display_settings.show_heatmap",
         "display_settings.heatmap_alpha",
+        "display_settings.show_colorbar",
         "display_settings.show_contour",
         "display_settings.levels",
         "display_settings.show_separatrix",
