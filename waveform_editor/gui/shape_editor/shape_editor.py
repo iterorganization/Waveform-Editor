@@ -465,10 +465,10 @@ class ShapeEditor(Viewer):
         """Notify when a run failed, and mark it as not converged."""
         if exit_status is not None:
             error = f"NICE stopped with an error (status {exit_status})"
-        elif not self.communicator.converged:
+        elif not self.communicator.converged or not has_flux_map(
+            self.communicator.equilibrium.time_slice[0]
+        ):
             error = "NICE did not converge"
-        elif not has_flux_map(self.communicator.equilibrium.time_slice[0]):
-            error = "NICE did not converge: it gave no poloidal flux"
         else:
             return
         self.communicator.converged = False
