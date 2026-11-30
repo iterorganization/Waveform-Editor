@@ -208,9 +208,14 @@ class PlasmaProfiles(Viewer):
                     lazy=True,
                     autoconvert=False,
                 )
-                self._ids_dpressure_dpsi = eq.time_slice[0].profiles_1d.dpressure_dpsi
-                self._ids_f_df_dpsi = eq.time_slice[0].profiles_1d.f_df_dpsi
-                psi = eq.time_slice[0].profiles_1d.psi
+                # Manually convert DD3 (COCOS 11) to DD4 (COCOS 17), so we can still
+                # lazy load
+                dd = eq.ids_properties.version_put.data_dictionary
+                sign = -1 if dd.startswith("3.") else 1
+                profiles = eq.time_slice[0].profiles_1d
+                self._ids_dpressure_dpsi = sign * profiles.dpressure_dpsi
+                self._ids_f_df_dpsi = sign * profiles.f_df_dpsi
+                psi = profiles.psi
                 self._ids_psi_norm = (psi - psi[0]) / (psi[-1] - psi[0])
         except Exception as e:
             pn.state.notifications.error(f"Could not load profiles from {uri}: {e}")

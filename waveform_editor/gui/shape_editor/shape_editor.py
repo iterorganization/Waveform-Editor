@@ -333,7 +333,13 @@ class ShapeEditor(Viewer):
         if uri:
             try:
                 with imas.DBEntry(uri, "r") as entry:
-                    return entry.get_slice(ids_name, time, imas.ids_defs.CLOSEST_INTERP)
+                    ids = entry.get_slice(
+                        ids_name, time, imas.ids_defs.CLOSEST_INTERP, autoconvert=False
+                    )
+                    dd = ids.ids_properties.version_put.data_dictionary
+                    if dd.startswith("3."):
+                        ids = imas.convert_ids(ids, entry.factory.version)
+                    return ids
             except Exception as e:
                 pn.state.notifications.error(str(e))
 
