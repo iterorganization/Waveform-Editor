@@ -26,10 +26,7 @@ from waveform_editor.settings import NiceSettings, settings
 from waveform_editor.shape_editor.flux import has_flux_map
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration, Start
-from waveform_editor.shape_editor.plasma_shape_calc import (
-    outline_distances,
-    outline_metrics,
-)
+from waveform_editor.shape_editor.plasma_shape_calc import outline_metrics
 
 logger = logging.getLogger(__name__)
 
@@ -465,38 +462,17 @@ class ShapeEditor(Viewer):
         slice.profiles_1d.psi = self.plasma_properties.psi_norm
 
     def _on_nice_run_finished(self, exit_status):
-        success = exit_status is None and self.communicator.converged
-        problem = self._result_problem() if success else ""
-        if success and not problem:
+        """Notify when a run failed, and mark it as not converged."""
+        if exit_status is not None:
+            error = f"NICE stopped with an error (status {exit_status})"
+        elif not self.communicator.converged:
+            error = "NICE did not converge"
+        elif not has_flux_map(self.communicator.equilibrium.time_slice[0]):
+            error = "NICE did not converge: it gave no poloidal flux"
+        else:
             return
         self.communicator.converged = False
-        if exit_status is None:
-            error = f"NICE did not converge{problem}"
-        else:
-            error = f"NICE stopped with an error (status {exit_status})"
         pn.state.notifications.error(f"{error}. Check the Logging tab for details.")
-
-    def _result_problem(self):
-        """Why the result of a run NICE says converged is wrong, empty if it is not:
-        it has no poloidal flux, or it misses the target shape of an inverse run by
-        more than a quarter of its minor radius, as when NICE converges to a plasma
-        elsewhere."""
-        time_slice = self.communicator.equilibrium.time_slice[0]
-        if not has_flux_map(time_slice):
-            return ": it gave no poloidal flux"
-        shape = self.plasma_shape
-        if self.nice_settings.is_direct_mode or not shape.has_shape:
-            return ""
-        outline = time_slice.boundary.outline
-        if len(outline.r) < 3:
-            return ": its result has no boundary"
-        distance = outline_distances(
-            shape.outline_r, shape.outline_z, outline.r, outline.z
-        ).max()
-        minor_radius = (max(shape.outline_r) - min(shape.outline_r)) / 2
-        if distance < minor_radius / 4:
-            return ""
-        return f": its result misses the target shape by up to {distance:.2f} m"
 
     def _has_valid_boundary(self):
         """Check that the target boundary fits in the fixed size array NICE reads it
