@@ -15,7 +15,6 @@ from bokeh.models import (
     WheelZoomTool,
 )
 from imas.ids_toplevel import IDSToplevel
-from matplotlib.tri import Triangulation
 from panel.viewable import Viewer
 
 from waveform_editor.gui.shape_editor.coil_currents import current_limit
@@ -24,11 +23,10 @@ from waveform_editor.gui.shape_editor.plasma_shape import PlasmaShape
 from waveform_editor.gui.util import STYLES
 from waveform_editor.settings import NiceSettings, settings
 from waveform_editor.shape_editor.flux import (
+    NiceMesh,
     flux_contours,
-    flux_grid,
     has_flux_map,
     has_grid,
-    mesh,
 )
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration
@@ -114,7 +112,9 @@ class NicePlotter(Viewer):
     plasma_shape = param.ClassSelector(class_=PlasmaShape, precedence=-1)
     plasma_properties = param.ClassSelector(class_=PlasmaProperties, precedence=-1)
     nice_settings = param.ClassSelector(class_=NiceSettings, precedence=-1)
-    grids_ggd = param.Parameter(precedence=-1, doc="The GGD grid of the last result")
+    mesh = param.ClassSelector(
+        class_=NiceMesh, precedence=-1, doc="The mesh of the last result that has one"
+    )
 
     # Plot parameters
     show_contour = param.Boolean(default=True, label="Show contour lines")
@@ -123,6 +123,7 @@ class NicePlotter(Viewer):
     )
     show_heatmap = param.Boolean(default=False, label="Show heatmap")
     show_mesh = param.Boolean(default=False, label="Show mesh")
+    show_colorbar = param.Boolean(default=False, label="Show colorbar")
     heatmap_alpha = param.Number(
         default=0.7, bounds=(0.0, 1.0), step=0.05, label="Heatmap opacity"
     )
@@ -178,6 +179,7 @@ class NicePlotter(Viewer):
             # Bokeh only toggles a tool that has a callback
             callback=CustomJS(code=""),
             active_callback="auto",
+            active=True,
         )
         self._zoom_tool.on_change("active", self._on_zoom_toggled)
         self._apply_machine_ranges()
@@ -188,9 +190,8 @@ class NicePlotter(Viewer):
             frame_width=self.frame_width,
             frame_height=self.frame_height,
             title="",
-            xlabel="r [m]",
-            ylabel="z [m]",
-            fontsize={"labels": 15, "ticks": 11},
+            labelled=[],
+            fontsize={"ticks": 11},
             hooks=[self._capture_figure],
         )
         self.CONTOUR_OPTS = hv.opts.Contours(
@@ -198,6 +199,10 @@ class NicePlotter(Viewer):
             colorbar=True,
             tools=["hover"],
             colorbar_opts={"title": "Poloidal flux [Wb]"},
+            # Set a hook rather than colorbar=self.show_colorbar, as HoloViews only
+            # creates the colorbar when the plot is first drawn and ignores later
+            # changes to it
+            hooks=[self._show_colorbar],
             show_legend=False,
         )
         self.CONTOUR_ON_HEATMAP_OPTS = hv.opts.Contours(
@@ -209,7 +214,6 @@ class NicePlotter(Viewer):
             show_legend=False,
         )
         self._heatmap_cache = (None, None)
-        self._mesh_cache = (None, None)
         self.HEATMAP_OPTS = hv.opts.Image(
             cmap="viridis",
             colorbar=True,
@@ -220,9 +224,12 @@ class NicePlotter(Viewer):
                 ("psi", "@image{0.000} Wb"),
             ],
             colorbar_opts={"title": "Poloidal flux [Wb]"},
+            hooks=[self._show_colorbar],
             show_legend=False,
         )
-        self.TARGET_SHAPE_OPTS = hv.opts.Curve(color="blue")
+        self.TARGET_SHAPE_OPTS = hv.opts.Curve(
+            color="blue", line_dash="solid", line_width=2
+        )
         # Static on purpose. The draw tool binds to this element's renderer, and
         # redrawing it either breaks the binding or feeds edits back into redraws.
         self.editable_points = hv.Points([], kdims=["r", "z"], vdims=["weight"]).opts(
@@ -358,11 +365,19 @@ class NicePlotter(Viewer):
         # Scrolling over an axis would zoom only that axis, stretching the machine
         for tool in plot.state.select(WheelZoomTool):
             tool.zoom_on_axis = False
-        # The zoom button replaces these, as these would not keep aspect ratio
-        unwanted = (BoxZoomTool, ResetTool)
+        for tool in plot.state.select(BoxZoomTool):
+            tool.match_aspect = True
+        # The zoom button replaces it, as it would not keep the aspect ratio
         toolbar = plot.state.toolbar
-        tools = [t for t in toolbar.tools if not isinstance(t, unwanted)]
+        tools = [t for t in toolbar.tools if not isinstance(t, ResetTool)]
         toolbar.tools = [*tools, self._zoom_tool]
+        plot.state.min_border = 5
+        self._apply_machine_ranges()
+
+    def _show_colorbar(self, plot, element):
+        """Show or hide the colorbar of the plot"""
+        if (colorbar := plot.handles.get("colorbar")) is not None:
+            colorbar.visible = self.show_colorbar
 
     def _machine_ranges(self):
         """The r and z range of the machine of the selected preset, or of its limiter
@@ -438,8 +453,9 @@ class NicePlotter(Viewer):
         can_zoom = self._limiter_ranges() is not None
         self._zoom_tool.visible = can_zoom
         if not can_zoom:
-            # Else showing it again, for another wall, would zoom in at once
             self._zoom_tool.active = False
+        elif event is not None:
+            self._zoom_tool.active = True
         if self._figure is not None:
             r_range, z_range = self._machine_ranges()
             self._figure.x_range.start, self._figure.x_range.end = r_range
@@ -619,6 +635,7 @@ class NicePlotter(Viewer):
         "communicator.pf_active",
         "show_heatmap",
         "heatmap_alpha",
+        "show_colorbar",
         "show_contour",
         "levels",
         "show_separatrix",
@@ -715,11 +732,11 @@ class NicePlotter(Viewer):
             return self._empty_heatmap()
 
         if self._heatmap_cache[0] is not equilibrium:
-            grids = equilibrium.grids_ggd if has_grid(equilibrium) else self.grids_ggd
-            _, triangles = mesh(grids)
-            grid = flux_grid(
-                equilibrium.time_slice[0], triangles, self.HEATMAP_RESOLUTION
-            )
+            # A warm started result has no grid of its own
+            mesh = self.mesh
+            if has_grid(equilibrium):
+                mesh = NiceMesh(equilibrium.grids_ggd)
+            grid = mesh.flux_grid(equilibrium.time_slice[0], self.HEATMAP_RESOLUTION)
             self._heatmap_cache = (equilibrium, grid)
         return (
             hv.Image(self._heatmap_cache[1], kdims=["r", "z"], vdims=["psi"])
@@ -829,17 +846,12 @@ class NicePlotter(Viewer):
                     )
         return _geometry_paths(paths)
 
-    @pn.depends("grids_ggd", "show_mesh")
+    @pn.depends("mesh", "show_mesh")
     def _plot_mesh(self):
         """The edges of the triangles of the mesh of NICE, below the other layers."""
         segments = np.empty((0, 4))
-        if self.show_mesh and self.grids_ggd is not None:
-            if self._mesh_cache[0] is not self.grids_ggd:
-                nodes, triangles = mesh(self.grids_ggd)
-                edges = Triangulation(nodes[:, 0], nodes[:, 1], triangles).edges
-                segments = np.hstack([nodes[edges[:, 0]], nodes[edges[:, 1]]])
-                self._mesh_cache = (self.grids_ggd, segments)
-            segments = self._mesh_cache[1]
+        if self.show_mesh and self.mesh is not None:
+            segments = self.mesh.segments
         return hv.Segments(segments).opts(
             color="gray", line_width=0.5, alpha=0.5, show_legend=False
         )
