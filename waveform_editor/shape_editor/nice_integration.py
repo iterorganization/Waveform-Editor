@@ -18,6 +18,7 @@ from libmuscle.manager.manager import Manager
 from ymmsl import Operator
 
 from waveform_editor.settings import settings
+from waveform_editor.shape_editor.nice_mesh import NiceMesh, has_grid
 
 # YMMSL configuration for NICE inverse mode
 _muscle3_inv_configuration = """
@@ -172,6 +173,10 @@ class NiceIntegration(param.Parameterized):
     any_running = param.Boolean(doc="Any of the processes above is running")
     equilibrium = param.ClassSelector(class_=IDSToplevel)
     pf_active = param.ClassSelector(class_=IDSToplevel)
+    mesh = param.ClassSelector(
+        class_=NiceMesh,
+        doc="The mesh of the last equilibrium result which contained a GGD grid",
+    )
 
     processing = param.Boolean(doc="NICE is processing an equilibrium")
     converged = param.Boolean(
@@ -428,7 +433,9 @@ class NiceIntegration(param.Parameterized):
         self._last_result = equilibrium
         pf_active = self.imas_factory.new("pf_active")
         pf_active.deserialize(pfa)
-        self.param.update(equilibrium=equilibrium, pf_active=pf_active)
+        # A warm started result has no grid, its mesh is that of the last result
+        mesh = NiceMesh(equilibrium.grids_ggd) if has_grid(equilibrium) else self.mesh
+        self.param.update(mesh=mesh, equilibrium=equilibrium, pf_active=pf_active)
         self.on_run_finished(None)
         self.processing = False
 
