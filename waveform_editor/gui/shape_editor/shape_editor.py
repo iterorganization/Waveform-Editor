@@ -123,7 +123,9 @@ class ShapeEditor(Viewer):
             self.nice_settings.param.are_required_filled,
         )
         self._cannot_run = missing.rx.bool()
-        missing_text = pn.rx(" and ".join)(missing)
+        missing_text = pn.rx(lambda items: "\n".join(f"• {item}" for item in items))(
+            missing
+        )
         button_start = pn.widgets.Button(
             name="Run",
             button_type="primary",
@@ -264,9 +266,21 @@ class ShapeEditor(Viewer):
         return [
             text
             for text, is_missing in (
-                ("Set a target shape", is_inverse and not has_shape),
-                ("Fill in the plasma properties", not has_properties),
-                ("Set the machine description in the settings", not has_settings),
+                (
+                    "Missing a target shape. Set a target shape in the Plasma Shape "
+                    "menu",
+                    is_inverse and not has_shape,
+                ),
+                (
+                    "Missing plasma properties. Fill in the empty fields in the Plasma "
+                    "Properties tab",
+                    not has_properties,
+                ),
+                (
+                    "Missing required settings. Fill in the fields marked with a "
+                    "warning in the settings menu",
+                    not has_settings,
+                ),
             )
             if is_missing
         ]
