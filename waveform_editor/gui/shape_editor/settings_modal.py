@@ -134,8 +134,10 @@ class SettingsModal(Viewer):
     def _parameter_frame(self):
         """The table contents: each parameter, its value and its default."""
         overrides = self.nice_settings.preset_xml_parameters()
-        parameters = ET.fromstring(self.nice_settings.param_xml())
-        defaults = {p.tag: (p.text or "").strip() for p in parameters}
+        defaults = {}
+        if not self.nice_settings.missing_param_xml():
+            parameters = ET.fromstring(self.nice_settings.param_xml())
+            defaults = {p.tag: (p.text or "").strip() for p in parameters}
         return pd.DataFrame(
             [
                 {
@@ -144,7 +146,12 @@ class SettingsModal(Viewer):
                     self.NICE_PARAM_COL_DEFAULT: default,
                 }
                 for name, default in defaults.items()
-            ]
+            ],
+            columns=[
+                self.NICE_PARAM_COL_NAME,
+                self.NICE_PARAM_COL_VALUE,
+                self.NICE_PARAM_COL_DEFAULT,
+            ],
         )
 
     def _filter_changed(self, frame, changed_only):
@@ -304,16 +311,8 @@ class SettingsModal(Viewer):
             pn.Column(
                 self._section_label("NICE Parameter File"),
                 self._settings_section(
-                    self._form_row(
-                        "param.xml",
-                        pn.widgets.TextInput.from_param(
-                            self.nice_settings.param.custom_param_xml, name=""
-                        ),
-                        pn.widgets.TooltipIcon(
-                            value="The NICE parameter file of the custom machine. "
-                            "If empty, the one of ITER is used.",
-                            align="center",
-                        ),
+                    self._required_path_row(
+                        "param.xml", self.nice_settings.param.custom_param_xml
                     )
                 ),
                 visible=self.nice_settings.param.machine_preset.rx()
@@ -326,10 +325,10 @@ class SettingsModal(Viewer):
         return self._tab(
             self._section_label("Executables"),
             self._settings_section(
-                self._executable_row(
+                self._required_path_row(
                     "Inverse executable", self.nice_settings.param.inv_executable
                 ),
-                self._executable_row(
+                self._required_path_row(
                     "Direct executable", self.nice_settings.param.dir_executable
                 ),
             ),
@@ -343,8 +342,8 @@ class SettingsModal(Viewer):
             self._parameters_section(),
         )
 
-    def _executable_row(self, label, parameter):
-        """An executable path, with a warning while it is empty."""
+    def _required_path_row(self, label, parameter):
+        """A path, with a warning while it is empty."""
         return self._form_row(
             label,
             pn.widgets.TextInput.from_param(parameter, name=""),

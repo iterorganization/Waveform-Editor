@@ -71,7 +71,7 @@ class NiceSettings(param.Parameterized):
     }
     # ruff: enable[E501]
 
-    # The NICE parameters of each preset, of which a custom machine gets those of ITER
+    # The NICE parameters of each preset
     PRESET_PARAM_XML = {PRESET_ITER: "param_iter.xml", PRESET_WEST: "param_west.xml"}
 
     cluster = param.Selector(
@@ -126,7 +126,7 @@ class NiceSettings(param.Parameterized):
     custom_param_xml = param.String(
         default="",
         label="NICE parameter file",
-        doc="Path to the NICE parameter file, which gets the one of ITER if empty",
+        doc="Path to the NICE parameter file of the Custom machine preset",
     )
     xml_parameters = param.Dict(
         default={},
@@ -157,7 +157,13 @@ class NiceSettings(param.Parameterized):
             md.param.watch(self._sync_custom_uri, ["uri"])
         self.param.watch(
             self._check_required_params_filled,
-            ["inv_executable", "dir_executable", "mode"],
+            [
+                "inv_executable",
+                "dir_executable",
+                "mode",
+                "machine_preset",
+                "custom_param_xml",
+            ],
         )
         self._update_presets()
 
@@ -167,7 +173,7 @@ class NiceSettings(param.Parameterized):
         self._available_presets = self.PRESET_URIS.get(self.cluster, {})
         presets = [*self._available_presets, self.CUSTOM]
         if not self._available_presets:
-            presets = [self.CUSTOM, *self.PRESET_PARAM_XML]
+            presets = [*self.PRESET_PARAM_XML, self.CUSTOM]
         self.param.machine_preset.objects = presets
         if self.machine_preset not in self._available_presets:
             self.machine_preset = presets[0]
@@ -191,16 +197,17 @@ class NiceSettings(param.Parameterized):
 
     def param_xml(self):
         """The NICE parameters of the selected machine preset, as XML text."""
-        if self.machine_preset == self.CUSTOM and self.custom_param_xml:
+        if self.machine_preset == self.CUSTOM:
             return Path(self.custom_param_xml).read_text()
-        name = self.PRESET_PARAM_XML.get(
-            self.machine_preset, self.PRESET_PARAM_XML[self.PRESET_ITER]
-        )
         return (
             importlib.resources.files("waveform_editor.shape_editor.xml_param")
-            .joinpath(name)
+            .joinpath(self.PRESET_PARAM_XML[self.machine_preset])
             .read_text()
         )
+
+    def missing_param_xml(self):
+        """Whether the Custom machine preset has no NICE parameter file set."""
+        return self.machine_preset == self.CUSTOM and not self.custom_param_xml
 
     def preset_xml_parameters(self):
         """The NICE parameters set for the selected machine preset, by name."""
@@ -211,7 +218,7 @@ class NiceSettings(param.Parameterized):
         self.xml_parameters = {**self.xml_parameters, self.machine_preset: parameters}
 
     def _check_required_params_filled(self, *events):
-        if not all(
+        if self.missing_param_xml() or not all(
             md.uri and md.loaded for md in self.machine_descriptions if md.required
         ):
             self.are_required_filled = False
