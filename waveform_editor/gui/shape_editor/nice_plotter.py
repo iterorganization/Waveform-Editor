@@ -827,6 +827,8 @@ class NicePlotter(Viewer):
     @pn.depends("communicator.mesh", "display_settings.show_mesh")
     def _plot_mesh(self):
         """The edges of the triangles of the mesh of NICE, below the other layers."""
+        # Using hv.Segments rather than hv.TriMesh, as TriMesh is much heavier to load
+        # for large meshes
         segments = np.empty((0, 4))
         mesh = self.communicator.mesh
         if self.display_settings.show_mesh and mesh is not None:
