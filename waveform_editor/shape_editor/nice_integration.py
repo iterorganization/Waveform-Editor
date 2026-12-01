@@ -173,10 +173,7 @@ class NiceIntegration(param.Parameterized):
     any_running = param.Boolean(doc="Any of the processes above is running")
     equilibrium = param.ClassSelector(class_=IDSToplevel)
     pf_active = param.ClassSelector(class_=IDSToplevel)
-    mesh = param.ClassSelector(
-        class_=NiceMesh,
-        doc="The mesh of the last equilibrium result which contained a GGD grid",
-    )
+    mesh = param.ClassSelector(class_=NiceMesh, doc="The mesh the equilibrium lies on")
 
     processing = param.Boolean(doc="NICE is processing an equilibrium")
     converged = param.Boolean(

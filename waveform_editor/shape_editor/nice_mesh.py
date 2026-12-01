@@ -8,7 +8,7 @@ from matplotlib.tri import LinearTriInterpolator, Triangulation
 
 
 def has_grid(equilibrium):
-    """Whether an equilibrium holds the mesh of NICE"""
+    """Whether an equilibrium holds the mesh of NICE."""
     grids = equilibrium.grids_ggd
     return bool(len(grids) and len(grids[0].grid) and len(grids[0].grid[0].space))
 
