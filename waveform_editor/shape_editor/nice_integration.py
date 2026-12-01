@@ -359,7 +359,7 @@ class NiceIntegration(param.Parameterized):
 
     @property
     def has_flux_map(self):
-        """Whether NICE filled the poloidal flux of the result, on a known mesh."""
+        """Whether the result has a poloidal flux and a mesh it lies on."""
         psi = self.equilibrium.time_slice[0].ggd[0].psi[0].values
         return self.mesh is not None and len(psi) > 0
 

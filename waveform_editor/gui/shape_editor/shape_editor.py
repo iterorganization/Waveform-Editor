@@ -369,11 +369,11 @@ class ShapeEditor(Viewer):
         )
         self.run_history.append(
             Run(
-                label,
-                self.communicator.equilibrium,
-                self.communicator.pf_active,
-                self.communicator.mesh,
-                auto,
+                label=label,
+                equilibrium=self.communicator.equilibrium,
+                pf_active=self.communicator.pf_active,
+                mesh=self.communicator.mesh,
+                auto=auto,
             )
         )
         self._list_runs()
