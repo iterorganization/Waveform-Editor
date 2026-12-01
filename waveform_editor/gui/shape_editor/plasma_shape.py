@@ -4,7 +4,7 @@ import param
 from panel.viewable import Viewer
 
 from waveform_editor.gui.shape_editor.points_table import WeightedPointsTable
-from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape
+from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape, Shape
 from waveform_editor.gui.shape_editor.shape_params import (
     PlasmaShapeParams,
 )
@@ -212,7 +212,7 @@ class PlasmaShape(Viewer):
                 self.param.trigger("redraw")
 
         self.param.watch(redraw, ["shape_updated", "edit_by"])
-        self.reference.param.watch(redraw, ["preview", "source", "last_result"])
+        self.reference.param.watch(redraw, ["preview", "source"])
         self.display_settings.param.watch(redraw, "show_reference_shape")
         # Last, because clearing the shape fires the watchers above
         self.nice_settings.param.watch(self._clear_reference, "machine_preset")
@@ -232,10 +232,10 @@ class PlasmaShape(Viewer):
         self.param_r = self.param_z = self.param_weights = None
         if self.is_points:
             self.outline_r, self.outline_z = self.points_table.get_outline_coordinates()
-        elif self.reference.r is None:  # no reference shape is set yet
+        elif self.reference.shape is None:  # no reference shape is set yet
             self.outline_r = self.outline_z = None
         elif self.is_reference:
-            self._refine_shape(self.reference.r, self.reference.z)
+            self._refine_shape(self.reference.shape.r, self.reference.shape.z)
         else:
             self._refine_shape(*compute_outline_from_params(**self._shape_arguments()))
         self.has_shape = bool(self.outline_r and self.outline_z)
@@ -262,12 +262,14 @@ class PlasmaShape(Viewer):
     def _take_reference(self):
         """Give NICE the reference shape just set, as it is. The parameterisation is
         fitted to that of an equilibrium once it is used."""
+        # The source is still the one just set, until it is reset below
+        is_default = self.reference.source == ReferenceShape.SOURCE_DEFAULT
         # The plot is drawn once, for all that changes
         self._hold_redraw = True
         try:
-            if not self.reference.of_equilibrium:  # the machine default
+            if is_default:
                 self.shape_params.apply_machine_shape()
-            self._fit_pending = self.reference.of_equilibrium
+            self._fit_pending = not is_default
             # Out of the way until the reference is changed again
             self.reference.source = ReferenceShape.SOURCE_NONE
             self._start_editing()
@@ -352,30 +354,29 @@ class PlasmaShape(Viewer):
         x_points = (
             x_points_from_params(self._shape_arguments())
             if self.shape_params.second_x_point
-            else ()
+            else []
         )
         r, z = self.points_table.get_points()[:2]
-        if self._fit_to(r, z, "the free points", x_points):
+        if self._fit_to(Shape(r, z, x_points), "the free points"):
             self._fit_pending = False  # the free points are newer than the reference
             self.edit_by = self.EDIT_SLIDERS
 
-    def _fit_to(self, r, z, fitted_to, x_points=()):
-        """Fit the parameterisation to an outline, warning when it misses it.
+    def _fit_to(self, shape, fitted_to):
+        """Fit the parameterisation to a shape, warning when it misses it.
 
         Args:
-            r: Radial coordinates of the outline.
-            z: Height coordinates of the outline.
-            fitted_to: What the outline is, for the warning.
-            x_points: The (r, z) of its x-points, if known.
+            shape: The Shape to fit to.
+            fitted_to: What the shape is, for the warning.
 
         Returns:
             Whether it could be fitted.
         """
+        r, z = shape.r, shape.z
         if len(r) < 3:
             pn.state.notifications.error("At least 3 points are needed to fit to")
             return False
         p = self.shape_params
-        x_points = sorted(x_points, key=lambda point: point[1])  # the lower one first
+        x_points = sorted(shape.x_points, key=lambda point: point[1])  # lower first
         fitted, distances = fit_params_to_outline(
             r, z, p.n_desired_bnd_points, x_points
         )
@@ -401,8 +402,7 @@ class PlasmaShape(Viewer):
         self.reference.is_target = event.new == self.EDIT_REFERENCE
         if event.new in (self.EDIT_SLIDERS, self.EDIT_GAPS) and self._fit_pending:
             self._fit_pending = False
-            ref = self.reference
-            self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
+            self._fit_to(self.reference.shape, "the reference shape")
         if event.new == self.EDIT_GAPS:
             if self.nice_settings.machine_preset not in MACHINE_GAPS:
                 pn.state.notifications.warning(
