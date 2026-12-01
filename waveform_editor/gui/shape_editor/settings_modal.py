@@ -177,7 +177,9 @@ class SettingsModal(Viewer):
 
     def _tab(self, *items):
         """A scrollable tab."""
-        return pn.Column(*items, sizing_mode="stretch_width", scroll=True)
+        return pn.Column(
+            *items, pn.Spacer(height=10), sizing_mode="stretch_width", scroll=True
+        )
 
     def _display_tab(self):
         """Show display settings."""
@@ -186,17 +188,20 @@ class SettingsModal(Viewer):
         return self._tab(
             self._section_label("Poloidal Flux"),
             self._settings_section(
-                self._display_inputs("show_contour"),
-                self._options(
-                    self._display_inputs("levels"),
-                    visible=display_settings.show_contour,
+                pn.Column(
+                    self._display_inputs("show_contour", margin=0),
+                    self._options(
+                        self._display_inputs("levels", margin=0),
+                        visible=display_settings.show_contour,
+                    ),
+                    self._display_inputs("show_heatmap", margin=0),
+                    self._options(
+                        self._display_inputs("heatmap_alpha", margin=0),
+                        visible=display_settings.show_heatmap,
+                    ),
+                    self._display_inputs("show_colorbar", "show_mesh", margin=0),
+                    margin=(5, 10),
                 ),
-                self._display_inputs("show_heatmap"),
-                self._options(
-                    self._display_inputs("heatmap_alpha"),
-                    visible=display_settings.show_heatmap,
-                ),
-                self._display_inputs("show_colorbar"),
             ),
             self._section_label("Machine"),
             self._settings_section(
@@ -233,12 +238,13 @@ class SettingsModal(Viewer):
             ),
         )
 
-    def _display_inputs(self, *names):
+    def _display_inputs(self, *names, margin=(5, 10)):
         """The inputs of display settings."""
         return pn.Param(
             self.display_settings.param,
             parameters=list(names),
             show_name=False,
+            margin=margin,
         )
 
     def _options(self, *items, visible):

@@ -22,7 +22,6 @@ from waveform_editor.gui.shape_editor.plasma_properties import PlasmaProperties
 from waveform_editor.gui.shape_editor.plasma_shape import PlasmaShape
 from waveform_editor.gui.util import STYLES
 from waveform_editor.settings import DisplaySettings, NiceSettings, settings
-from waveform_editor.shape_editor.flux import flux_contours, flux_grid, has_flux_map
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration
 
@@ -205,6 +204,7 @@ class NicePlotter(Viewer):
             hooks=[self._capture_points_renderer],
         )
         flux_map_elements = [
+            hv.DynamicMap(self._plot_mesh),
             hv.DynamicMap(self._plot_result),
             hv.DynamicMap(self._plot_wall),
             hv.DynamicMap(self._plot_components),
@@ -705,11 +705,13 @@ class NicePlotter(Viewer):
         if not self.display_settings.show_heatmap or equilibrium is None:
             return self._empty_heatmap()
 
-        if not has_flux_map(equilibrium.time_slice[0]):
+        if not self.communicator.has_flux_map:
             return self._empty_heatmap()
 
         if self._heatmap_cache[0] is not equilibrium:
-            grid = flux_grid(equilibrium.time_slice[0], self.HEATMAP_RESOLUTION)
+            grid = self.communicator.mesh.flux_grid(
+                equilibrium.time_slice[0], self.HEATMAP_RESOLUTION
+            )
             self._heatmap_cache = (equilibrium, grid)
         return (
             hv.Image(self._heatmap_cache[1], kdims=["r", "z"], vdims=["psi"])
@@ -753,10 +755,10 @@ class NicePlotter(Viewer):
         Returns:
             Holoviews contours object
         """
-        if not has_flux_map(equilibrium.time_slice[0]):
+        if not self.communicator.has_flux_map:
             return hv.Contours(([0], [0], 0), vdims="psi")
 
-        trics = flux_contours(equilibrium.time_slice[0], levels)
+        trics = self.communicator.mesh.flux_contours(equilibrium.time_slice[0], levels)
         return hv.Contours(self._extract_contour_segments(trics), vdims="psi")
 
     def _extract_contour_segments(self, tricontour):
@@ -820,6 +822,19 @@ class NicePlotter(Viewer):
                         (annular.outline_outer.r, annular.outline_outer.z, name)
                     )
         return _geometry_paths(paths)
+
+    @pn.depends("communicator.mesh", "display_settings.show_mesh")
+    def _plot_mesh(self):
+        """The edges of the triangles of the mesh of NICE, below the other layers."""
+        # Using hv.Segments rather than hv.TriMesh, as TriMesh is much heavier to load
+        # for large meshes
+        segments = np.empty((0, 4))
+        mesh = self.communicator.mesh
+        if self.display_settings.show_mesh and mesh is not None:
+            segments = mesh.segments
+        return hv.Segments(segments).opts(
+            color="gray", line_width=0.5, alpha=0.5, show_legend=False
+        )
 
     @pn.depends("wall", "display_settings.show_wall")
     def _plot_wall(self):
@@ -958,7 +973,9 @@ class NicePlotter(Viewer):
                 inputs = gaps.shape_inputs(shape.target_x_points)
                 target = gaps.measure(shape.outline_r, shape.outline_z, **inputs)
             if self.display_settings.show_result_gaps and self.communicator.converged:
-                result = gaps.measure(**gaps.gap_inputs(equilibrium.time_slice[0]))
+                time_slice = equilibrium.time_slice[0]
+                inputs = gaps.gap_inputs(time_slice, self.communicator.mesh.psi_contour)
+                result = gaps.measure(**inputs)
         return self._plot_measured_gaps(gaps, target, "blue") * (
             self._plot_measured_gaps(gaps, result, "red")
         )

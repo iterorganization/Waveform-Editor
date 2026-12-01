@@ -4,6 +4,7 @@ import importlib.resources
 import logging
 import xml.etree.ElementTree as ET
 from datetime import datetime
+from typing import NamedTuple
 
 import imas
 import panel as pn
@@ -23,23 +24,27 @@ from waveform_editor.gui.shape_editor.shape_params import MACHINE_SHAPES
 from waveform_editor.gui.shape_editor.waveform_sync import WaveformSync
 from waveform_editor.gui.util import DragHandle, set_xml_parameter
 from waveform_editor.settings import NiceSettings, settings
-from waveform_editor.shape_editor.flux import has_flux_map
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration, Start
+from waveform_editor.shape_editor.nice_mesh import NiceMesh
 from waveform_editor.shape_editor.plasma_shape_calc import outline_metrics
 
 logger = logging.getLogger(__name__)
 
 
-def _has_grid(equilibrium):
-    """Whether an equilibrium holds the mesh of NICE"""
-    grids = equilibrium.grids_ggd
-    return bool(len(grids) and len(grids[0].grid) and len(grids[0].grid[0].space))
-
-
 # NICE reads the target boundary into an array of this fixed size
 # (MAX_PLASMA_BOUNDARY_POINTS in its solver_structs.h)
 MAX_BOUNDARY_POINTS = 5000
+
+
+class Run(NamedTuple):
+    """A NICE run in the run history."""
+
+    label: str
+    equilibrium: IDSToplevel
+    pf_active: IDSToplevel
+    mesh: NiceMesh | None
+    auto: bool
 
 
 class ShapeEditor(Viewer):
@@ -99,7 +104,6 @@ class ShapeEditor(Viewer):
         # Whether auto run is running NICE, and whether the inputs changed since
         self._submitting = False
         self._inputs_changed = False
-        self._grids_ggd = None
         self.run_select = pn.widgets.Select(
             options={},
             disabled=True,
@@ -344,7 +348,7 @@ class ShapeEditor(Viewer):
     def _clear_results(self):
         """Drop the result and the runs, since they are of another machine description
         now."""
-        self.communicator.param.update(equilibrium=None, pf_active=None)
+        self.communicator.param.update(equilibrium=None, pf_active=None, mesh=None)
         self.metrics.result = {}
         self.run_history = []
         self.run_select.options = {}
@@ -357,17 +361,23 @@ class ShapeEditor(Viewer):
         Args:
             auto: Whether the run is an auto run.
         """
-        if auto and self.run_history and self.run_history[-1][0].startswith("Auto"):
+        if auto and self.run_history and self.run_history[-1].auto:
             self.run_history.pop()
         label = (
             f"{'Auto run' if auto else 'Run'} {len(self.run_history) + 1}: "
             f"{self.nice_settings.mode} ({datetime.now():%H:%M:%S})"
         )
         self.run_history.append(
-            (label, self.communicator.equilibrium, self.communicator.pf_active)
+            Run(
+                label=label,
+                equilibrium=self.communicator.equilibrium,
+                pf_active=self.communicator.pf_active,
+                mesh=self.communicator.mesh,
+                auto=auto,
+            )
         )
         self._list_runs()
-        self.run_select.value = len(self.run_history) - 1
+        self.run_select.value = self.run_history[-1]
         self.run_select.disabled = False
 
     def _list_runs(self, unsaved=None):
@@ -377,9 +387,7 @@ class ShapeEditor(Viewer):
             unsaved: The label of the result shown, if it is not kept, to list on top
                 so that any run in the history can be selected to return to it.
         """
-        runs = {
-            name: i for i, (name, _, _) in reversed(list(enumerate(self.run_history)))
-        }
+        runs = {run.label: run for run in reversed(self.run_history)}
         self.run_select.options = {unsaved: None, **runs} if unsaved else runs
 
     def _restore_run(self, event):
@@ -387,12 +395,14 @@ class ShapeEditor(Viewer):
         is shown already, as a new run is when it is added."""
         if event.new is None:
             return
-        _, equilibrium, pf_active = self.run_history[event.new]
-        if equilibrium is self.communicator.equilibrium:
+        run = event.new
+        if run.equilibrium is self.communicator.equilibrium:
             return
-        self.communicator.param.update(equilibrium=equilibrium, pf_active=pf_active)
+        self.communicator.param.update(
+            equilibrium=run.equilibrium, pf_active=run.pf_active, mesh=run.mesh
+        )
         self.coil_currents.sync_ui_with_pf_active(
-            pf_active, equilibrium.time_slice[0].global_quantities.ip
+            run.pf_active, run.equilibrium.time_slice[0].global_quantities.ip
         )
         self._update_metrics()
         self._list_runs()
@@ -462,16 +472,13 @@ class ShapeEditor(Viewer):
         slice.profiles_1d.psi = self.plasma_properties.psi_norm
 
     def _on_nice_run_finished(self, exit_status):
-        """Notify when a run failed, and mark it as not converged."""
+        """Notify when a run failed."""
         if exit_status is not None:
             error = f"NICE stopped with an error (status {exit_status})"
-        elif not self.communicator.converged or not has_flux_map(
-            self.communicator.equilibrium.time_slice[0]
-        ):
+        elif not self.communicator.converged:
             error = "NICE did not converge"
         else:
             return
-        self.communicator.converged = False
         pn.state.notifications.error(f"{error}. Check the Logging tab for details.")
 
     def _has_valid_boundary(self):
@@ -581,8 +588,7 @@ class ShapeEditor(Viewer):
         if start is Start.DATA:
             # Copy, so the stored result in the run history is not modified
             equilibrium = copy.deepcopy(self.communicator.equilibrium)
-            if not _has_grid(equilibrium):
-                equilibrium.grids_ggd = self._grids_ggd
+            equilibrium.grids_ggd = self.communicator.mesh.grids_ggd
         else:
             equilibrium = self._create_equilibrium()
         self._fill_equilibrium(equilibrium)
@@ -603,8 +609,6 @@ class ShapeEditor(Viewer):
         # NICE crashed without a result
         if self.communicator.equilibrium is previous_equilibrium:
             return
-        if _has_grid(self.communicator.equilibrium):
-            self._grids_ggd = self.communicator.equilibrium.grids_ggd
         self.coil_currents.sync_ui_with_pf_active(
             self.communicator.pf_active, self.plasma_properties.ip
         )
@@ -628,7 +632,8 @@ class ShapeEditor(Viewer):
         gaps = MACHINE_GAPS.get(self.nice_settings.machine_preset)
         if gaps is None:
             return {}
-        return gaps.compute_gaps(**gaps.gap_inputs(time_slice))
+        contour = self.communicator.mesh.psi_contour
+        return gaps.compute_gaps(**gaps.gap_inputs(time_slice, contour))
 
     def _update_target_metrics(self, *events):
         """Show the shape of the target, if there is one drawn."""
