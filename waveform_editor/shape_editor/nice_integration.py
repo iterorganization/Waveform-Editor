@@ -18,7 +18,7 @@ from libmuscle.manager.manager import Manager
 from ymmsl import Operator
 
 from waveform_editor.settings import settings
-from waveform_editor.shape_editor.nice_mesh import NiceMesh, has_grid
+from waveform_editor.shape_editor.nice_mesh import NiceMesh, has_flux_map, has_grid
 
 # YMMSL configuration for NICE inverse mode
 _muscle3_inv_configuration = """
@@ -350,10 +350,12 @@ class NiceIntegration(param.Parameterized):
 
     @param.depends("equilibrium", watch=True)
     def _update_converged(self):
-        if self.equilibrium is None:
-            self.converged = False
-        else:
-            self.converged = bool(self.equilibrium.code.output_flag[0] == 0)
+        """Sets whether a NICE run has converged or not."""
+        self.converged = bool(
+            self.equilibrium is not None
+            and self.equilibrium.code.output_flag[0] == 0
+            and has_flux_map(self.equilibrium.time_slice[0], self.mesh)
+        )
 
     @param.depends("nice_running", watch=True)
     async def _nice_running_changed(self):

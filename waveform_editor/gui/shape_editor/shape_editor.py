@@ -25,7 +25,7 @@ from waveform_editor.gui.util import DragHandle, set_xml_parameter
 from waveform_editor.settings import NiceSettings, settings
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration, Start
-from waveform_editor.shape_editor.nice_mesh import has_flux_map, has_grid
+from waveform_editor.shape_editor.nice_mesh import has_grid
 from waveform_editor.shape_editor.plasma_shape_calc import outline_metrics
 
 logger = logging.getLogger(__name__)
@@ -455,16 +455,13 @@ class ShapeEditor(Viewer):
         slice.profiles_1d.psi = self.plasma_properties.psi_norm
 
     def _on_nice_run_finished(self, exit_status):
-        """Notify when a run failed, and mark it as not converged."""
+        """Notify when a run failed."""
         if exit_status is not None:
             error = f"NICE stopped with an error (status {exit_status})"
-        elif not self.communicator.converged or not has_flux_map(
-            self.communicator.equilibrium.time_slice[0], self.communicator.mesh
-        ):
+        elif not self.communicator.converged:
             error = "NICE did not converge"
         else:
             return
-        self.communicator.converged = False
         pn.state.notifications.error(f"{error}. Check the Logging tab for details.")
 
     def _has_valid_boundary(self):
