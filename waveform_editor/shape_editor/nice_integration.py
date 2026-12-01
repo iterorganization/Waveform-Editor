@@ -18,7 +18,7 @@ from libmuscle.manager.manager import Manager
 from ymmsl import Operator
 
 from waveform_editor.settings import settings
-from waveform_editor.shape_editor.nice_mesh import NiceMesh, has_flux_map, has_grid
+from waveform_editor.shape_editor.nice_mesh import NiceMesh, has_grid
 
 # YMMSL configuration for NICE inverse mode
 _muscle3_inv_configuration = """
@@ -354,8 +354,14 @@ class NiceIntegration(param.Parameterized):
         self.converged = bool(
             self.equilibrium is not None
             and self.equilibrium.code.output_flag[0] == 0
-            and has_flux_map(self.equilibrium.time_slice[0], self.mesh)
+            and self.has_flux_map
         )
+
+    @property
+    def has_flux_map(self):
+        """Whether NICE filled the poloidal flux of the result, on a known mesh."""
+        psi = self.equilibrium.time_slice[0].ggd[0].psi[0].values
+        return self.mesh is not None and len(psi) > 0
 
     @param.depends("nice_running", watch=True)
     async def _nice_running_changed(self):

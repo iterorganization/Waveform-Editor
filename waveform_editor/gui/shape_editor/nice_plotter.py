@@ -24,7 +24,6 @@ from waveform_editor.gui.util import STYLES
 from waveform_editor.settings import DisplaySettings, NiceSettings, settings
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration
-from waveform_editor.shape_editor.nice_mesh import has_flux_map
 
 logger = logging.getLogger(__name__)
 
@@ -706,7 +705,7 @@ class NicePlotter(Viewer):
         if not self.display_settings.show_heatmap or equilibrium is None:
             return self._empty_heatmap()
 
-        if not has_flux_map(equilibrium.time_slice[0], self.communicator.mesh):
+        if not self.communicator.has_flux_map:
             return self._empty_heatmap()
 
         if self._heatmap_cache[0] is not equilibrium:
@@ -756,7 +755,7 @@ class NicePlotter(Viewer):
         Returns:
             Holoviews contours object
         """
-        if not has_flux_map(equilibrium.time_slice[0], self.communicator.mesh):
+        if not self.communicator.has_flux_map:
             return hv.Contours(([0], [0], 0), vdims="psi")
 
         trics = self.communicator.mesh.flux_contours(equilibrium.time_slice[0], levels)

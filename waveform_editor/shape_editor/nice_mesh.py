@@ -13,11 +13,6 @@ def has_grid(equilibrium):
     return bool(len(grids) and len(grids[0].grid) and len(grids[0].grid[0].space))
 
 
-def has_flux_map(time_slice, mesh):
-    """Whether NICE filled the poloidal flux of a time slice on the nodes of a mesh."""
-    return mesh is not None and len(time_slice.ggd[0].psi[0].values) == len(mesh.nodes)
-
-
 class NiceMesh:
     """The triangular mesh NICE solves on, read from the GGD grid of a result."""
 

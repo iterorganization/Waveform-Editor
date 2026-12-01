@@ -4,6 +4,7 @@ import importlib.resources
 import logging
 import xml.etree.ElementTree as ET
 from datetime import datetime
+from typing import NamedTuple
 
 import imas
 import panel as pn
@@ -25,7 +26,7 @@ from waveform_editor.gui.util import DragHandle, set_xml_parameter
 from waveform_editor.settings import NiceSettings, settings
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration, Start
-from waveform_editor.shape_editor.nice_mesh import has_grid
+from waveform_editor.shape_editor.nice_mesh import NiceMesh
 from waveform_editor.shape_editor.plasma_shape_calc import outline_metrics
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,16 @@ logger = logging.getLogger(__name__)
 # NICE reads the target boundary into an array of this fixed size
 # (MAX_PLASMA_BOUNDARY_POINTS in its solver_structs.h)
 MAX_BOUNDARY_POINTS = 5000
+
+
+class Run(NamedTuple):
+    """A NICE run in the run history."""
+
+    label: str
+    equilibrium: IDSToplevel
+    pf_active: IDSToplevel
+    mesh: NiceMesh | None
+    auto: bool
 
 
 class ShapeEditor(Viewer):
@@ -350,17 +361,23 @@ class ShapeEditor(Viewer):
         Args:
             auto: Whether the run is an auto run.
         """
-        if auto and self.run_history and self.run_history[-1][0].startswith("Auto"):
+        if auto and self.run_history and self.run_history[-1].auto:
             self.run_history.pop()
         label = (
             f"{'Auto run' if auto else 'Run'} {len(self.run_history) + 1}: "
             f"{self.nice_settings.mode} ({datetime.now():%H:%M:%S})"
         )
         self.run_history.append(
-            (label, self.communicator.equilibrium, self.communicator.pf_active)
+            Run(
+                label,
+                self.communicator.equilibrium,
+                self.communicator.pf_active,
+                self.communicator.mesh,
+                auto,
+            )
         )
         self._list_runs()
-        self.run_select.value = len(self.run_history) - 1
+        self.run_select.value = self.run_history[-1]
         self.run_select.disabled = False
 
     def _list_runs(self, unsaved=None):
@@ -370,9 +387,7 @@ class ShapeEditor(Viewer):
             unsaved: The label of the result shown, if it is not kept, to list on top
                 so that any run in the history can be selected to return to it.
         """
-        runs = {
-            name: i for i, (name, _, _) in reversed(list(enumerate(self.run_history)))
-        }
+        runs = {run.label: run for run in reversed(self.run_history)}
         self.run_select.options = {unsaved: None, **runs} if unsaved else runs
 
     def _restore_run(self, event):
@@ -380,12 +395,14 @@ class ShapeEditor(Viewer):
         is shown already, as a new run is when it is added."""
         if event.new is None:
             return
-        _, equilibrium, pf_active = self.run_history[event.new]
-        if equilibrium is self.communicator.equilibrium:
+        run = event.new
+        if run.equilibrium is self.communicator.equilibrium:
             return
-        self.communicator.param.update(equilibrium=equilibrium, pf_active=pf_active)
+        self.communicator.param.update(
+            equilibrium=run.equilibrium, pf_active=run.pf_active, mesh=run.mesh
+        )
         self.coil_currents.sync_ui_with_pf_active(
-            pf_active, equilibrium.time_slice[0].global_quantities.ip
+            run.pf_active, run.equilibrium.time_slice[0].global_quantities.ip
         )
         self._update_metrics()
         self._list_runs()
@@ -571,8 +588,7 @@ class ShapeEditor(Viewer):
         if start is Start.DATA:
             # Copy, so the stored result in the run history is not modified
             equilibrium = copy.deepcopy(self.communicator.equilibrium)
-            if not has_grid(equilibrium):
-                equilibrium.grids_ggd = self.communicator.mesh.grids_ggd
+            equilibrium.grids_ggd = self.communicator.mesh.grids_ggd
         else:
             equilibrium = self._create_equilibrium()
         self._fill_equilibrium(equilibrium)
