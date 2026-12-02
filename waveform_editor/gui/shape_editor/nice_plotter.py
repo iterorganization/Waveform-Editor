@@ -643,16 +643,17 @@ class NicePlotter(Viewer):
             for idx, coil in enumerate(self.pf_active.coil):
                 name = str(coil.name)
                 fill_alpha = 0  # Coil is in red when beyond its current limit
+                limit = current_limit(coil)
                 if self.communicator.pf_active and len(
                     self.communicator.pf_active.coil
                 ) == len(self.pf_active.coil):
                     current = self.communicator.pf_active.coil[idx].current.data[0]
                     units = self.communicator.pf_active.coil[idx].current.metadata.units
                     name = f"{name} | {current:.0f} {units}"
-                    limit = current_limit(coil)
                     if limit is not None and abs(current) > limit:
                         fill_alpha = 0.4
-                        name = f"{name} (limit {limit:.0f} {units})"
+                if limit is not None:
+                    name = f"{name} (limit {limit:.0f} A)"
                 for element in coil.element:
                     rect = element.geometry.rectangle
                     outline = element.geometry.outline
