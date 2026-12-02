@@ -116,16 +116,8 @@ class ShapeEditor(Viewer):
             md.param.trigger("uri")
 
         # UI Configuration
-        missing = pn.rx(self._missing_inputs)(
-            self.nice_settings.param.is_inverse_mode,
-            self.plasma_shape.param.has_shape,
-            self.plasma_properties.param.has_properties,
-            self.nice_settings.param.are_required_filled,
-        )
+        missing = pn.rx(self._missing_inputs)
         self._cannot_run = missing.rx.bool()
-        missing_text = pn.rx(lambda items: "\n".join(f"• {item}" for item in items))(
-            missing
-        )
         button_start = pn.widgets.Button(
             name="Run",
             button_type="primary",
@@ -136,7 +128,7 @@ class ShapeEditor(Viewer):
         )
         # What is missing is shown on hover
         cannot_run_hint = pn.pane.HTML(
-            pn.rx('<span title="{}" style="cursor:help">⚠️</span>').format(missing_text),
+            pn.rx('<span title="{}" style="cursor:help">⚠️</span>').format(missing),
             visible=self._cannot_run,
             margin=(15, 10, 2, 0),
         )
@@ -261,29 +253,30 @@ class ShapeEditor(Viewer):
         left, top = self.PLOT_OFFSET
         plot.fit(width - left - event.obj.min_right, height * self.PLOT_HEIGHT)
 
-    def _missing_inputs(self, is_inverse, has_shape, has_properties, has_settings):
-        """What is missing to run NICE, empty when nothing is."""
-        return [
-            text
-            for text, is_missing in (
-                (
-                    "Missing a target shape. Set a target shape in the Plasma Shape "
-                    "menu",
-                    is_inverse and not has_shape,
-                ),
-                (
-                    "Missing plasma properties. Fill in the empty fields in the Plasma "
-                    "Properties tab",
-                    not has_properties,
-                ),
-                (
-                    "Missing required settings. Fill in the fields marked with a "
-                    "warning in the settings menu",
-                    not has_settings,
-                ),
+    @param.depends(
+        "nice_settings.is_inverse_mode",
+        "nice_settings.are_required_filled",
+        "plasma_shape.has_shape",
+        "plasma_properties.has_properties",
+    )
+    def _missing_inputs(self):
+        """What is missing to run NICE, as a bullet list, empty when nothing is."""
+        missing = []
+        if self.nice_settings.is_inverse_mode and not self.plasma_shape.has_shape:
+            missing.append(
+                "Missing a target shape. Set a target shape in the Plasma Shape menu"
             )
-            if is_missing
-        ]
+        if not self.plasma_properties.has_properties:
+            missing.append(
+                "Missing plasma properties. Fill in the empty fields in the Plasma "
+                "Properties tab"
+            )
+        if not self.nice_settings.are_required_filled:
+            missing.append(
+                "Missing required settings. Fill in the fields marked with a warning "
+                "in the settings menu"
+            )
+        return "\n".join(f"• {item}" for item in missing)
 
     def _limit_drag(self, handle):
         """Let the handle go only as far as the plot can be resized."""
