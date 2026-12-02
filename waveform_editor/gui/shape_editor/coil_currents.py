@@ -81,6 +81,12 @@ class CoilCurrents(Viewer):
     def __init__(self, **params):
         super().__init__(**params)
         self.nice_settings = settings.nice
+        self.limit_alert = pn.pane.Alert(
+            alert_type="warning",
+            visible=False,
+            sizing_mode="stretch_width",
+            margin=(10, 0),
+        )
 
         titles = {
             self.COIL_NAME: "Name",
@@ -189,7 +195,17 @@ class CoilCurrents(Viewer):
         self._warn_exceeded()
 
     def _warn_exceeded(self, coils=None):
-        """Warn about coils beyond their current limit"""
+        """Warn about coils beyond their current limit, and list all of them in the
+        limit alert."""
+        beyond = [coil for coil in self.coils if coil.exceeds_limit]
+        lines = [
+            f"- {c.coil_name}: {c.current:.0f} A, limit {c.current_limit:.0f} A"
+            for c in beyond
+        ]
+        self.limit_alert.object = "\n".join(
+            ["**Some coils are beyond their current limit**", "", *lines]
+        )
+        self.limit_alert.visible = bool(beyond)
 
         if coils is None:
             coils = self.coils
