@@ -208,7 +208,7 @@ class CoilCurrents(Viewer):
         self.limit_alert.visible = bool(beyond)
 
         if beyond:
-            pn.state.notifications.warning(
+            pn.state.notifications.error(
                 "Some coils are beyond their current limit, see the list on the left.",
                 duration=10000,
             )
