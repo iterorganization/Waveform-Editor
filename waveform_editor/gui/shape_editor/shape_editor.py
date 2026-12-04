@@ -1,6 +1,5 @@
 import asyncio
 import copy
-import importlib.resources
 import logging
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -116,21 +115,8 @@ class ShapeEditor(Viewer):
             md.param.watch(self._load_machine_description, "uri")
             md.param.trigger("uri")
 
-        self.xml_text = (
-            importlib.resources.files("waveform_editor.shape_editor.xml_param")
-            .joinpath("param.xml")
-            .read_text()
-        )
-
         # UI Configuration
-        missing = pn.rx(self._missing_inputs)(
-            self.nice_settings.param.is_inverse_mode,
-            self.plasma_shape.param.has_shape,
-            self.plasma_properties.param.has_properties,
-            self.nice_settings.param.are_required_filled,
-        )
-        self._cannot_run = missing.rx.bool()
-        missing_text = pn.rx(" and ".join)(missing)
+        self._cannot_run = pn.rx(self._missing_inputs).rx.bool()
         button_start = pn.widgets.Button(
             name="Run",
             button_type="primary",
@@ -141,7 +127,9 @@ class ShapeEditor(Viewer):
         )
         # What is missing is shown on hover
         cannot_run_hint = pn.pane.HTML(
-            pn.rx('<span title="{}" style="cursor:help">⚠️</span>').format(missing_text),
+            pn.rx('<span title="{}" style="cursor:help">⚠️</span>').format(
+                self._missing_inputs
+            ),
             visible=self._cannot_run,
             margin=(15, 10, 2, 0),
         )
@@ -266,17 +254,30 @@ class ShapeEditor(Viewer):
         left, top = self.PLOT_OFFSET
         plot.fit(width - left - event.obj.min_right, height * self.PLOT_HEIGHT)
 
-    def _missing_inputs(self, is_inverse, has_shape, has_properties, has_settings):
-        """What is missing to run NICE, empty when nothing is."""
-        return [
-            text
-            for text, is_missing in (
-                ("Set a target shape", is_inverse and not has_shape),
-                ("Fill in the plasma properties", not has_properties),
-                ("Set the machine description in the settings", not has_settings),
+    @param.depends(
+        "nice_settings.is_inverse_mode",
+        "nice_settings.are_required_filled",
+        "plasma_shape.has_shape",
+        "plasma_properties.has_properties",
+    )
+    def _missing_inputs(self):
+        """What is missing to run NICE, as a bullet list, empty when nothing is."""
+        missing = []
+        if self.nice_settings.is_inverse_mode and not self.plasma_shape.has_shape:
+            missing.append(
+                "Missing a target shape. Set a target shape in the Plasma Shape menu"
             )
-            if is_missing
-        ]
+        if not self.plasma_properties.has_properties:
+            missing.append(
+                "Missing plasma properties. Fill in the empty fields in the Plasma "
+                "Properties tab"
+            )
+        if not self.nice_settings.are_required_filled:
+            missing.append(
+                "Missing required settings. Fill in the fields marked with a warning "
+                "in the settings menu"
+            )
+        return "\n".join(f"• {item}" for item in missing)
 
     def _limit_drag(self, handle):
         """Let the handle go only as far as the plot can be resized."""
@@ -510,7 +511,7 @@ class ShapeEditor(Viewer):
         Returns:
             True if every configured parameter exists in the XML, False otherwise.
         """
-        for name, value in self.nice_settings.xml_parameters.items():
+        for name, value in self.nice_settings.preset_xml_parameters().items():
             parameter = xml_params.find(name)
             if parameter is None:
                 pn.state.notifications.error(
@@ -560,8 +561,7 @@ class ShapeEditor(Viewer):
             return
 
         self.coil_currents.fill_pf_active(self.pf_active)
-        xml_params = ET.fromstring(self.xml_text)
-        self.coil_currents.write_coil_groups(xml_params)
+        xml_params = ET.fromstring(self.nice_settings.param_xml())
         if not self._apply_xml_parameters(xml_params):
             return
 
