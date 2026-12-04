@@ -116,8 +116,7 @@ class ShapeEditor(Viewer):
             md.param.trigger("uri")
 
         # UI Configuration
-        missing = pn.rx(self._missing_inputs)
-        self._cannot_run = missing.rx.bool()
+        self._cannot_run = pn.rx(self._missing_inputs).rx.bool()
         button_start = pn.widgets.Button(
             name="Run",
             button_type="primary",
@@ -128,7 +127,9 @@ class ShapeEditor(Viewer):
         )
         # What is missing is shown on hover
         cannot_run_hint = pn.pane.HTML(
-            pn.rx('<span title="{}" style="cursor:help">⚠️</span>').format(missing),
+            pn.rx('<span title="{}" style="cursor:help">⚠️</span>').format(
+                self._missing_inputs
+            ),
             visible=self._cannot_run,
             margin=(15, 10, 2, 0),
         )
