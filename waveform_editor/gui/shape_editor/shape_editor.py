@@ -637,22 +637,15 @@ class ShapeEditor(Viewer):
 
     def _update_target_metrics(self, *events):
         """Show the shape of the target, if there is one drawn."""
-        shape = self.plasma_shape
         if not self.nice_plotter.has_target():
             self.metrics.target = {}
             return
-        # The boundary itself, without the extra points
-        r, z = (
-            (shape.param_r, shape.param_z)
-            if shape.param_r is not None
-            else (shape.outline_r, shape.outline_z)
-        )
+        r, z, x_points = self.plasma_shape.target
         # Free points being placed may not span a width to measure a shape by yet
         target = outline_metrics(r, z) if max(r) > min(r) else {}
         gaps = MACHINE_GAPS.get(self.nice_settings.machine_preset)
         if gaps is not None:
-            inputs = gaps.shape_inputs(shape.target_x_points)
-            target.update(gaps.compute_gaps(r, z, **inputs))
+            target.update(gaps.compute_gaps(r, z, **gaps.shape_inputs(x_points)))
         self.metrics.target = target
 
     def _update_metrics(self):

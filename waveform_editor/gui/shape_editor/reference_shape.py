@@ -1,7 +1,4 @@
-from typing import NamedTuple
-
 import imas
-import numpy as np
 import panel as pn
 import param
 from imas.ids_toplevel import IDSToplevel
@@ -13,15 +10,7 @@ from waveform_editor.gui.shape_editor.shape_params import (
 )
 from waveform_editor.gui.util import EquilibriumInput, card
 from waveform_editor.settings import DisplaySettings, NiceSettings, settings
-from waveform_editor.shape_editor.plasma_shape_calc import compute_outline_from_params
-
-
-class Shape(NamedTuple):
-    """A boundary outline, and its x-points if known."""
-
-    r: list
-    z: list
-    x_points: list
+from waveform_editor.shape_editor.shape import Shape
 
 
 class ReferenceShape(Viewer):
@@ -45,8 +34,12 @@ class ReferenceShape(Viewer):
     last_result = param.ClassSelector(
         class_=IDSToplevel, doc="The converged equilibrium of the last run."
     )
-    preview = param.ClassSelector(class_=Shape, doc="The Shape of the chosen source.")
+    preview_shape = param.ClassSelector(
+        class_=Shape, doc="The Shape of the chosen source."
+    )
     shape = param.ClassSelector(class_=Shape, doc="The Shape set, None until one is.")
+    is_default = param.Boolean(doc="Whether the shape set is the machine default.")
+    shape_set = param.Event(doc="Triggered when a shape is set, also the same again.")
     display_settings = param.ClassSelector(
         class_=DisplaySettings, doc="Whether the reference shape is shown."
     )
@@ -60,15 +53,10 @@ class ReferenceShape(Viewer):
         class_=NiceSettings, doc="The machine preset the default shape is of."
     )
 
-    def __init__(self, on_set, **params):
-        """
-        Args:
-            on_set: Called when the reference shape of the chosen source is set.
-        """
+    def __init__(self, **params):
         super().__init__(
             nice_settings=settings.nice, display_settings=settings.display, **params
         )
-        self._on_set = on_set
         self.input_outline.param.watch(self._load_preview, "load")
         self._source_select = pn.widgets.Select.from_param(
             self.param.source,
@@ -78,7 +66,7 @@ class ReferenceShape(Viewer):
             margin=(0, 10, 8, 0),
         )
         self.nice_settings.param.watch(self._update_sources, "machine_preset")
-        self.param.watch(self._update_sources, "last_result")
+        self.param.watch(self._on_last_result, "last_result")
         self._update_sources()
 
     @property
@@ -92,7 +80,7 @@ class ReferenceShape(Viewer):
         one set, while it is shown and the target shape is not that shape itself."""
         shape = None
         if self.is_choosing:
-            shape = self.preview
+            shape = self.preview_shape
         elif self.display_settings.show_reference_shape and not self.is_target:
             shape = self.shape
         if shape is None:
@@ -100,10 +88,10 @@ class ReferenceShape(Viewer):
         return shape.r, shape.z
 
     def _machine_shape(self):
-        """The default shape of the machine, of which the x-points are not known."""
+        """The default shape of the machine."""
         shape = MACHINE_SHAPES[self.nice_settings.machine_preset]
-        r, z = compute_outline_from_params(
-            **{
+        return Shape.from_params(
+            {
                 **{name: value for name, (value, _) in shape.items()},
                 # A single null, as the parameterisation starts from
                 "rx_upper": None,
@@ -111,22 +99,6 @@ class ReferenceShape(Viewer):
                 "n_desired_bnd_points": self.shape_params.n_desired_bnd_points,
             }
         )
-        return Shape(list(r), list(z), [])
-
-    def _equilibrium_shape(self, equilibrium):
-        """The boundary r and z of an equilibrium, and at most two of its x-points."""
-        time_slice = equilibrium.time_slice[0]
-        outline = time_slice.boundary.outline
-        r, z = np.asarray(outline.r), np.asarray(outline.z)
-        # The primary x-point is node 1, see the Data Dictionary, and another one on
-        # the boundary makes a double null
-        x_points = [
-            (float(node.r), float(node.z))
-            for i, node in enumerate(time_slice.contour_tree.node)
-            if node.critical_type == 1
-            and (i == 1 or (r.size and np.hypot(r - node.r, z - node.z).min() < 0.01))
-        ][:2]
-        return Shape(list(r), list(z), x_points)
 
     def _update_sources(self, event=None):
         """Disable the sources there is nothing to take the reference from."""
@@ -139,41 +111,47 @@ class ReferenceShape(Viewer):
             self.source = self.SOURCE_NONE
         self._source_select.disabled_options = unavailable
 
+    def _on_last_result(self, event):
+        """A new result is the one previewed, while the NICE result is chosen."""
+        self._update_sources()
+        if self.source == self.SOURCE_RESULT:
+            self.preview_shape = Shape.from_equilibrium(self.last_result)
+
     def set(self, event=None):
-        """Set the reference shape of the chosen source."""
-        if len(self.preview.r) < 3:
-            pn.state.notifications.error("The equilibrium has no boundary outline")
-            return
-        self.shape = self.preview
-        self.origin = {
-            self.SOURCE_DEFAULT: f"{self.nice_settings.machine_preset} default",
-            self.SOURCE_RESULT: "NICE result",
-            self.SOURCE_IDS: (
-                f"{self.input_outline.uri} at t = {self.input_outline.time:g} s"
-            ),
-        }[self.source]
-        self._on_set()
+        """Set the shape of the chosen source, and stop choosing."""
+        self.param.update(
+            shape=self.preview_shape,
+            is_default=self.source == self.SOURCE_DEFAULT,
+            origin={
+                self.SOURCE_DEFAULT: f"{self.nice_settings.machine_preset} default",
+                self.SOURCE_RESULT: "NICE result",
+                self.SOURCE_IDS: (
+                    f"{self.input_outline.uri} at t = {self.input_outline.time:g} s"
+                ),
+            }[self.source],
+            source=self.SOURCE_NONE,
+        )
+        self.param.trigger("shape_set")
 
     def clear(self):
         """Have no reference shape, for one to be chosen first."""
-        self.shape = None
-        self.param.update(origin="", source=self.SOURCE_NONE)
+        self.param.update(
+            shape=None, is_default=False, origin="", source=self.SOURCE_NONE
+        )
 
     @param.depends("source", watch=True)
     def _on_source(self):
         """Take the shape of the chosen source, to see it on the plot before it is
         set."""
         if self.source == self.SOURCE_DEFAULT:
-            self.preview = self._machine_shape()
+            self.preview_shape = self._machine_shape()
         elif self.source == self.SOURCE_RESULT:
-            self.preview = self._equilibrium_shape(self.last_result)
+            self.preview_shape = Shape.from_equilibrium(self.last_result)
         elif self.source == self.SOURCE_IDS and self.input_outline.times:
             # An IDS entered before, loaded again
             self._load_preview()
         else:
-            self.preview = None
-        if self.source == self.SOURCE_IDS:
-            self.display_settings.show_reference_shape = True
+            self.preview_shape = None
 
     def _load_preview(self, event=None):
         """Load the entered equilibrium IDS, to see it on the plot before it is set."""
@@ -184,21 +162,19 @@ class ReferenceShape(Viewer):
                     self.input_outline.time,
                     imas.ids_defs.CLOSEST_INTERP,
                 )
-                self.preview = self._equilibrium_shape(equilibrium)
+                self.preview_shape = Shape.from_equilibrium(equilibrium)
         except Exception as e:
-            self.preview = None
+            self.preview_shape = None
             pn.state.notifications.error(
                 f"Could not load the equilibrium from {self.input_outline.uri}: {e}"
             )
 
     def show_input(self, **params):
         """The checkbox to show the reference shape."""
-        # A loaded equilibrium IDS is always shown, and the target shape hides the
-        # reference when it is the reference itself
-        is_ids = self.param.source.rx() == self.SOURCE_IDS
+        # The target shape hides the reference when it is the reference itself
         return pn.widgets.Checkbox.from_param(
             self.display_settings.param.show_reference_shape,
-            disabled=self.param.is_target.rx() | is_ids,
+            disabled=self.param.is_target,
             **params,
         )
 
@@ -224,7 +200,7 @@ class ReferenceShape(Viewer):
                 name="Set reference shape",
                 button_type="primary",
                 # Until there is a reference shape to set
-                disabled=self.param.preview.rx.is_(None),
+                disabled=self.param.preview_shape.rx.is_(None),
                 margin=0,
                 on_click=self.set,
             ),

@@ -468,21 +468,16 @@ class NicePlotter(Viewer):
         # Free points are drawn by the point draw tool
         if not self.has_target() or shape.is_points:
             return empty * reference_curve
-        if shape.param_weights is not None:
+        if shape.target_weights is not None:
             return self._plot_weighted_boundary() * reference_curve
-        # The boundary points, so that extra points appended to the outline
-        # are not drawn as part of the boundary curve
-        return self._plot_outline_shape(shape.param_r, shape.param_z) * reference_curve
+        # The boundary, without the extra points appended to the outline
+        target = shape.target
+        return self._plot_outline_shape(target.r, target.z) * reference_curve
 
     def has_target(self):
         """Whether there is a target shape to draw, which there is not in direct mode
         or while a reference shape is chosen."""
-        shape = self.plasma_shape
-        return (
-            not self.nice_settings.is_direct_mode
-            and shape.has_shape
-            and not shape.reference.is_choosing
-        )
+        return not self.nice_settings.is_direct_mode and self.plasma_shape.has_shape
 
     @pn.depends(
         "communicator.equilibrium",
@@ -511,7 +506,7 @@ class NicePlotter(Viewer):
                 and self.has_target()
                 and not shape.is_points
                 # A weighted boundary is coloured by its weights
-                and shape.param_weights is None,
+                and shape.target_weights is None,
             ),
             (
                 "Reference shape",
@@ -567,9 +562,8 @@ class NicePlotter(Viewer):
         Returns:
             Holoviews overlay with the coloured boundary curve.
         """
-        r = self.plasma_shape.param_r
-        z = self.plasma_shape.param_z
-        weights = self.plasma_shape.param_weights
+        r, z, _ = self.plasma_shape.target
+        weights = self.plasma_shape.target_weights
         n = len(r)
 
         segments = []
@@ -955,8 +949,8 @@ class NicePlotter(Viewer):
         target, result = [], []
         if gaps is not None:
             if self.display_settings.show_target_gaps and self.has_target():
-                inputs = gaps.shape_inputs(shape.target_x_points)
-                target = gaps.measure(shape.outline_r, shape.outline_z, **inputs)
+                r, z, x_points = shape.target
+                target = gaps.measure(r, z, **gaps.shape_inputs(x_points))
             if self.display_settings.show_result_gaps and self.communicator.converged:
                 time_slice = equilibrium.time_slice[0]
                 inputs = gaps.gap_inputs(time_slice, self.communicator.mesh.psi_contour)

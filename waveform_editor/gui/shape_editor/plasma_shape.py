@@ -4,7 +4,7 @@ import param
 from panel.viewable import Viewer
 
 from waveform_editor.gui.shape_editor.points_table import WeightedPointsTable
-from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape, Shape
+from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape
 from waveform_editor.gui.shape_editor.shape_params import (
     PlasmaShapeParams,
 )
@@ -19,10 +19,9 @@ from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.plasma_shape_calc import (
     apply_point_weights,
     compute_gaussian_weights,
-    compute_outline_from_params,
     fit_params_to_outline,
-    x_points_from_params,
 )
+from waveform_editor.shape_editor.shape import Shape
 
 # Pixels high of the view switch and the button beside it, so that they line up
 BUTTON_HEIGHT = 32
@@ -51,6 +50,9 @@ class PlasmaShape(Viewer):
     )
     shape_params = param.ClassSelector(
         class_=PlasmaShapeParams, default=PlasmaShapeParams()
+    )
+    target = param.ClassSelector(
+        class_=Shape, doc="The target boundary, None without one."
     )
     has_shape = param.Boolean(doc="Whether a plasma shape is loaded.")
     shape_updated = param.Event(doc="Triggered whenever the plasma shape changes.")
@@ -83,18 +85,13 @@ class PlasmaShape(Viewer):
 
     def __init__(self):
         super().__init__(nice_settings=settings.nice, display_settings=settings.display)
-        self.outline_r = None
-        self.outline_z = None
-        # Unduplicated parameterized boundary points and their per-point weight,
-        # kept alongside the (possibly duplicated) outline_r/outline_z so the
-        # plot can colour the boundary by weight. None when weighting is off.
-        self.param_r = None
-        self.param_z = None
-        self.param_weights = None
-        self.reference = ReferenceShape(
-            on_set=self._take_reference,
-            shape_params=self.shape_params,
-        )
+        # The weight of each point of the target boundary, None when not weighted
+        self.target_weights = None
+        # What NICE is given: the target boundary with its weighted points repeated,
+        # and the extra points appended
+        self.outline_r = self.outline_z = None
+        self.reference = ReferenceShape(shape_params=self.shape_params)
+        self.reference.param.watch(self._take_reference, "shape_set")
         self.shape_params.extra_points_table = self.extra_points_table
         # Whether the parameterisation is still to be fitted to the reference shape
         self._fit_pending = False
@@ -211,8 +208,10 @@ class PlasmaShape(Viewer):
             if not self._hold_redraw:
                 self.param.trigger("redraw")
 
+        # Before redraw, which draws the target shape only while there is one
+        self.reference.param.watch(self._update_has_shape, "source")
         self.param.watch(redraw, ["shape_updated", "edit_by"])
-        self.reference.param.watch(redraw, ["preview", "source"])
+        self.reference.param.watch(redraw, ["preview_shape", "source"])
         self.display_settings.param.watch(redraw, "show_reference_shape")
         # Last, because clearing the shape fires the watchers above
         self.nice_settings.param.watch(self._clear_reference, "machine_preset")
@@ -228,27 +227,31 @@ class PlasmaShape(Viewer):
     def _set_plasma_shape(self):
         """Update plasma boundary shape, triggering shape_updated only if it
         changed."""
-        previous = (self.outline_r, self.outline_z, self.param_weights)
-        self.param_r = self.param_z = self.param_weights = None
+        previous = (self.outline_r, self.outline_z, self.target_weights)
+        self.target_weights = None
         if self.is_points:
+            r, z, _ = self.points_table.get_points()
+            self.target = Shape(r, z, []) if r else None
             self.outline_r, self.outline_z = self.points_table.get_outline_coordinates()
         elif self.reference.shape is None:  # no reference shape is set yet
+            self.target = None
             self.outline_r = self.outline_z = None
-        elif self.is_reference:
-            self._refine_shape(self.reference.shape.r, self.reference.shape.z)
         else:
-            self._refine_shape(*compute_outline_from_params(**self._shape_arguments()))
-        self.has_shape = bool(self.outline_r and self.outline_z)
-        current = (self.outline_r, self.outline_z, self.param_weights)
+            self.target = (
+                self.reference.shape
+                if self.is_reference
+                else Shape.from_params(self._shape_arguments())
+            )
+            self._refine_target()
+        self._update_has_shape()
+        current = (self.outline_r, self.outline_z, self.target_weights)
         if not all(map(np.array_equal, previous, current)):
             self.param.trigger("shape_updated")
 
-    @property
-    def target_x_points(self):
-        """The x-points of the target shape, which only a parameterized shape has."""
-        if self.is_reference or self.is_points:
-            return []
-        return x_points_from_params(self._shape_arguments())
+    def _update_has_shape(self, event=None):
+        """NICE has no target shape while a reference shape is chosen, as the target
+        shape is about to change."""
+        self.has_shape = self.target is not None and not self.reference.is_choosing
 
     @property
     def active_points_table(self):
@@ -259,19 +262,17 @@ class PlasmaShape(Viewer):
             return self.extra_points_table
         return None
 
-    def _take_reference(self):
+    def _take_reference(self, event=None):
         """Give NICE the reference shape just set, as it is. The parameterisation is
         fitted to that of an equilibrium once it is used."""
-        # The source is still the one just set, until it is reset below
-        is_default = self.reference.source == ReferenceShape.SOURCE_DEFAULT
         # The plot is drawn once, for all that changes
         self._hold_redraw = True
         try:
-            if is_default:
+            # The machine default is the parameterisation itself, which a fit would
+            # only approximate
+            if self.reference.is_default:
                 self.shape_params.apply_machine_shape()
-            self._fit_pending = not is_default
-            # Out of the way until the reference is changed again
-            self.reference.source = ReferenceShape.SOURCE_NONE
+            self._fit_pending = not self.reference.is_default
             self._start_editing()
         finally:
             self._hold_redraw = False
@@ -305,18 +306,18 @@ class PlasmaShape(Viewer):
             zx_upper=p.zx_upper if p.second_x_point else None,
         )
 
-    def _refine_shape(self, r, z):
-        """The outline NICE is given from a boundary: with its emphasized region and
-        extra points."""
+    def _refine_target(self):
+        """The outline NICE is given from the target boundary: with its emphasized
+        region and extra points."""
         p = self.shape_params
-        self.param_r, self.param_z = r, z
+        r, z = self.target.r, self.target.z
 
         if p.weight_enabled:
-            self.param_weights = compute_gaussian_weights(
+            self.target_weights = compute_gaussian_weights(
                 r, z, p.weight_position, p.weight_spread, p.weight_height
             )
             self.outline_r, self.outline_z = apply_point_weights(
-                r, z, self.param_weights
+                r, z, self.target_weights
             )
         else:
             self.outline_r, self.outline_z = r, z
@@ -339,9 +340,9 @@ class PlasmaShape(Viewer):
         points."""
         if self.is_points:  # a second click, before it was disabled
             return
-        r, z = list(self.param_r), list(self.param_z)
+        r, z = list(self.target.r), list(self.target.z)
         weights = (
-            [1] * len(r) if self.param_weights is None else list(self.param_weights)
+            [1] * len(r) if self.target_weights is None else list(self.target_weights)
         )
         if self.shape_params.extra_points_enabled:
             extra_r, extra_z, extra_weights = self.extra_points_table.get_points()
@@ -352,7 +353,7 @@ class PlasmaShape(Viewer):
     def _fit_to_points(self, event=None):
         """Fit the parameterisation to the free points, and show it."""
         x_points = (
-            x_points_from_params(self._shape_arguments())
+            Shape.from_params(self._shape_arguments()).x_points
             if self.shape_params.second_x_point
             else []
         )
@@ -419,9 +420,8 @@ class PlasmaShape(Viewer):
 
     def _shape_gaps(self, gaps, arguments):
         """The gaps of a parameterized shape, in metres by name."""
-        r, z = compute_outline_from_params(**arguments)
-        x_points = x_points_from_params(arguments)
-        return gaps.compute_gaps(r, z, **gaps.shape_inputs(x_points))
+        shape = Shape.from_params(arguments)
+        return gaps.compute_gaps(shape.r, shape.z, **gaps.shape_inputs(shape.x_points))
 
     def _create_gap_sliders(self):
         """A slider for each gap the parameterized shape can be measured on, starting

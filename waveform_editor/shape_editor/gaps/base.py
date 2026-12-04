@@ -4,10 +4,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from waveform_editor.shape_editor.plasma_shape_calc import (
-    compute_outline_from_params,
     fit_shape_params,
-    x_points_from_params,
 )
+from waveform_editor.shape_editor.shape import Shape
 
 
 @dataclass
@@ -68,9 +67,10 @@ class MachineGaps(ABC):
         """
 
         def misfit(fitted):
-            r, z = compute_outline_from_params(**fitted)
-            x_points = x_points_from_params(fitted)
-            gaps = self.compute_gaps(r, z, **self.shape_inputs(x_points))
+            shape = Shape.from_params(fitted)
+            gaps = self.compute_gaps(
+                shape.r, shape.z, **self.shape_inputs(shape.x_points)
+            )
             # A gap the shape can no longer be measured on counts as a metre off
             return [
                 1.0 if gaps.get(key) is None else gaps[key] - target
