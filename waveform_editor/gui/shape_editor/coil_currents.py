@@ -209,7 +209,8 @@ class CoilCurrents(Viewer):
 
         if beyond:
             pn.state.notifications.error(
-                "Some coils are beyond their current limit, see the list on the left.",
+                "Some coils are beyond their current limit, "
+                "see the list below the flux map for more information.",
                 duration=10000,
             )
 
