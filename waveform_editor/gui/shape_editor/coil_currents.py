@@ -82,7 +82,7 @@ class CoilCurrents(Viewer):
         super().__init__(**params)
         self.nice_settings = settings.nice
         self.limit_alert = pn.pane.Alert(
-            alert_type="warning",
+            alert_type="danger",
             visible=False,
             sizing_mode="stretch_width",
             margin=(10, 0),
@@ -194,7 +194,7 @@ class CoilCurrents(Viewer):
         self.coils = new_coils
         self._warn_exceeded()
 
-    def _warn_exceeded(self, coils=None):
+    def _warn_exceeded(self):
         """Warn about coils beyond their current limit, and list all of them in the
         limit alert."""
         beyond = [coil for coil in self.coils if coil.exceeds_limit]
@@ -203,25 +203,15 @@ class CoilCurrents(Viewer):
             for c in beyond
         ]
         self.limit_alert.object = "\n".join(
-            ["**Some coils are beyond their current limit**", "", *lines]
+            ["**The following coils are beyond their current limit:**", "", *lines]
         )
         self.limit_alert.visible = bool(beyond)
 
-        if coils is None:
-            coils = self.coils
-        exceeded = [coil for coil in coils if coil.exceeds_limit]
-        if not exceeded:
-            return
-        if len(exceeded) == 1:
-            coil = exceeded[0]
-            message = (
-                f"{coil.coil_name} is at {coil.current:.0f} A, beyond its limit of "
-                f"{coil.current_limit:.0f} A."
+        if beyond:
+            pn.state.notifications.warning(
+                "Some coils are beyond their current limit, see the list on the left.",
+                duration=10000,
             )
-        else:
-            names = ", ".join(coil.coil_name for coil in exceeded)
-            message = f"{len(exceeded)} coils are beyond their limit: {names}."
-        pn.state.notifications.warning(message, duration=10000)
 
     def _update_column_visibility(self, *events):
         """Show or hide the inverse-mode-only columns based on whether NICE is in
@@ -253,7 +243,7 @@ class CoilCurrents(Viewer):
             coil.fix_current = bool(event.value)
         elif event.column == self.CURRENT:
             coil.current = float(event.value)
-            self._warn_exceeded([coil])
+            self._warn_exceeded()
         elif event.column == self.PENALTY_WEIGHT:
             if float(event.value) <= 0:
                 pn.state.notifications.error(
