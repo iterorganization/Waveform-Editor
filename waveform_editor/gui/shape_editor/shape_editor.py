@@ -206,6 +206,7 @@ class ShapeEditor(Viewer):
         left_col = pn.Column(
             self.nice_plotter.flux_map_pane,
             self.nice_plotter.legend,
+            self.coil_currents.limit_alert,
             self.metrics,
             sizing_mode="stretch_height",
             styles={"flex": "0 0 auto", "width": "min-content"},
