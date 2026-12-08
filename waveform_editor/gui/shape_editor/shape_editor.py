@@ -188,7 +188,9 @@ class ShapeEditor(Viewer):
         self.nice_settings.param.watch(self._update_machine_metrics, "machine_preset")
         self._update_machine_metrics()
         self.nice_settings.param.watch(self.run_machine_default, "machine_preset")
-        self.plasma_shape.param.watch(self._update_target_metrics, "redraw")
+        self.plasma_shape.param.watch(
+            self._update_target_metrics, ["redraw", "has_target"]
+        )
         self.nice_settings.param.watch(
             self._update_target_metrics, ["mode", "machine_preset"]
         )
@@ -258,13 +260,13 @@ class ShapeEditor(Viewer):
     @param.depends(
         "nice_settings.is_inverse_mode",
         "nice_settings.are_required_filled",
-        "plasma_shape.has_shape",
+        "plasma_shape.has_target",
         "plasma_properties.has_properties",
     )
     def _missing_inputs(self):
         """What is missing to run NICE, as a bullet list, empty when nothing is."""
         missing = []
-        if self.nice_settings.is_inverse_mode and not self.plasma_shape.has_shape:
+        if self.nice_settings.is_inverse_mode and not self.plasma_shape.has_target:
             missing.append(
                 "Missing a target shape. Set a target shape in the Plasma Shape menu"
             )
@@ -639,7 +641,7 @@ class ShapeEditor(Viewer):
     def _update_target_metrics(self, *events):
         """Show the shape of the target, if there is one drawn."""
         shape = self.plasma_shape
-        if not self.nice_plotter.has_target():
+        if not self.plasma_shape.has_target:
             self.metrics.target = {}
             return
         # The boundary itself, without the extra points

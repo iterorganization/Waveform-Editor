@@ -52,9 +52,12 @@ class PlasmaShape(Viewer):
     shape_params = param.ClassSelector(
         class_=PlasmaShapeParams, default=PlasmaShapeParams()
     )
-    has_shape = param.Boolean(doc="Whether a plasma shape is loaded.")
+    reference = param.ClassSelector(
+        class_=ReferenceShape, doc="The reference shape the target shape starts from."
+    )
+    has_target = param.Boolean(doc="Whether a target plasma shape is set.")
     shape_updated = param.Event(doc="Triggered whenever the plasma shape changes.")
-    redraw = param.Event(doc="Triggered whenever what is drawn of the shape changes.")
+    redraw = param.Event(doc="Triggered whenever the target shape is recomputed.")
     nice_settings = param.ClassSelector(class_=NiceSettings)
     display_settings = param.ClassSelector(class_=DisplaySettings, precedence=-1)
 
@@ -82,7 +85,11 @@ class PlasmaShape(Viewer):
         return self.FIT_PARAMS
 
     def __init__(self):
-        super().__init__(nice_settings=settings.nice, display_settings=settings.display)
+        super().__init__(
+            nice_settings=settings.nice,
+            display_settings=settings.display,
+            reference=ReferenceShape(),
+        )
         self.outline_r = None
         self.outline_z = None
         # Unduplicated parameterized boundary points and their per-point weight,
@@ -91,10 +98,6 @@ class PlasmaShape(Viewer):
         self.param_r = None
         self.param_z = None
         self.param_weights = None
-        self.reference = ReferenceShape(
-            on_set=self._take_reference,
-            shape_params=self.shape_params,
-        )
         self.shape_params.extra_points_table = self.extra_points_table
         # Whether the parameterisation is still to be fitted to the reference shape
         self._fit_pending = False
@@ -193,30 +196,33 @@ class PlasmaShape(Viewer):
                 edit_views,
                 # Once a reference shape is set, and out of the way while another one
                 # is chosen
-                visible=pn.bind(
-                    lambda origin, source: (
-                        bool(origin) and source == ReferenceShape.SOURCE_NONE
-                    ),
-                    self.reference.param.origin,
-                    self.reference.param.source,
-                ),
+                visible=self.reference.param.origin.rx.bool()
+                & self.reference.param.is_choosing.rx.not_(),
             ),
             margin=(15, 20, 12, 20),
         )
-        self.param.watch(self._on_edit_by, "edit_by")
-        # One event for the plot, so that it can be drawn once for several changes
-        self._hold_redraw = False
-
-        def redraw(*events):
-            if not self._hold_redraw:
-                self.param.trigger("redraw")
-
-        self.param.watch(redraw, ["shape_updated", "edit_by"])
-        self.reference.param.watch(redraw, ["preview", "source", "last_result"])
-        self.display_settings.param.watch(redraw, "show_reference_shape")
-        # Last, because clearing the shape fires the watchers above
+        # Last, as clearing the shape needs all of the above
         self.nice_settings.param.watch(self._clear_reference, "machine_preset")
         self._clear_reference()
+
+    # Before _set_plasma_shape, so that the shape is drawn once it is fitted
+    @param.depends("edit_by", watch=True)
+    def _on_edit_by(self):
+        """The parameterisation is fitted to the reference shape of an equilibrium
+        when it is first used."""
+        self.reference.is_target = self.is_reference
+        if self.edit_by in (self.EDIT_SLIDERS, self.EDIT_GAPS) and self._fit_pending:
+            self._fit_pending = False
+            ref = self.reference.shape
+            self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
+        if self.edit_by == self.EDIT_GAPS:
+            if self.nice_settings.machine_preset not in MACHINE_GAPS:
+                pn.state.notifications.warning(
+                    "Gaps are only defined for the ITER and WEST presets"
+                )
+                self.edit_by = self.EDIT_SLIDERS
+                return
+            self._create_gap_sliders()
 
     @pn.depends(
         "shape_params.param",
@@ -227,21 +233,32 @@ class PlasmaShape(Viewer):
     )
     def _set_plasma_shape(self):
         """Update plasma boundary shape, triggering shape_updated only if it
-        changed."""
+        changed, and redraw it."""
         previous = (self.outline_r, self.outline_z, self.param_weights)
         self.param_r = self.param_z = self.param_weights = None
         if self.is_points:
             self.outline_r, self.outline_z = self.points_table.get_outline_coordinates()
-        elif self.reference.r is None:  # no reference shape is set yet
+        elif self.reference.shape is None:  # no reference shape is set yet
             self.outline_r = self.outline_z = None
         elif self.is_reference:
-            self._refine_shape(self.reference.r, self.reference.z)
+            self._refine_shape(self.reference.shape.r, self.reference.shape.z)
         else:
             self._refine_shape(*compute_outline_from_params(**self._shape_arguments()))
-        self.has_shape = bool(self.outline_r and self.outline_z)
+        self._update_has_target()
         current = (self.outline_r, self.outline_z, self.param_weights)
         if not all(map(np.array_equal, previous, current)):
             self.param.trigger("shape_updated")
+        self.param.trigger("redraw")
+
+    @param.depends("reference.is_choosing", "nice_settings.is_direct_mode", watch=True)
+    def _update_has_target(self):
+        """NICE has no target shape in direct mode, nor while a reference shape is
+        chosen, as the target shape is about to change."""
+        self.has_target = (
+            bool(self.outline_r and self.outline_z)
+            and not self.reference.is_choosing
+            and not self.nice_settings.is_direct_mode
+        )
 
     @property
     def target_x_points(self):
@@ -259,21 +276,16 @@ class PlasmaShape(Viewer):
             return self.extra_points_table
         return None
 
+    @param.depends("reference.shape_set", watch=True)
     def _take_reference(self):
         """Give NICE the reference shape just set, as it is. The parameterisation is
         fitted to that of an equilibrium once it is used."""
-        # The plot is drawn once, for all that changes
-        self._hold_redraw = True
-        try:
-            if not self.reference.of_equilibrium:  # the machine default
-                self.shape_params.apply_machine_shape()
-            self._fit_pending = self.reference.of_equilibrium
-            # Out of the way until the reference is changed again
-            self.reference.source = ReferenceShape.SOURCE_NONE
-            self._start_editing()
-        finally:
-            self._hold_redraw = False
-            self.param.trigger("redraw")
+        # The machine default is the parameterisation itself, which a fit would only
+        # approximate
+        if self.reference.is_default:
+            self.shape_params.apply_machine_shape()
+        self._fit_pending = not self.reference.is_default
+        self._start_editing()
 
     def _clear_reference(self, event=None):
         """Start without a reference shape, for one to be chosen first."""
@@ -394,23 +406,6 @@ class PlasmaShape(Viewer):
             zx_upper=float(zx_upper),
         )
         return True
-
-    def _on_edit_by(self, event):
-        """The parameterisation is fitted to the reference shape of an equilibrium
-        when it is first used."""
-        self.reference.is_target = event.new == self.EDIT_REFERENCE
-        if event.new in (self.EDIT_SLIDERS, self.EDIT_GAPS) and self._fit_pending:
-            self._fit_pending = False
-            ref = self.reference
-            self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
-        if event.new == self.EDIT_GAPS:
-            if self.nice_settings.machine_preset not in MACHINE_GAPS:
-                pn.state.notifications.warning(
-                    "Gaps are only defined for the ITER and WEST presets"
-                )
-                self.edit_by = self.EDIT_SLIDERS
-                return
-            self._create_gap_sliders()
 
     def _on_second_x_point(self, event):
         """Make the gap sliders those of a single or double null."""

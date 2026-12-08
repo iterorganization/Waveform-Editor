@@ -437,6 +437,9 @@ class NicePlotter(Viewer):
 
     @pn.depends(
         "plasma_shape.redraw",
+        "plasma_shape.reference.preview_shape",
+        "plasma_shape.reference.source",
+        "display_settings.show_reference_shape",
         "display_settings.show_target_shape",
         "nice_settings.mode",
         "communicator.equilibrium",
@@ -458,45 +461,29 @@ class NicePlotter(Viewer):
             or not self.display_settings.show_target_shape
         ):
             return empty
-        reference = hv.Curve([])
-        if (outline := self._reference_outline()) is not None:
-            r, z = outline
-            reference = hv.Curve((np.append(r, r[0]), np.append(z, z[0]))).opts(
+        reference_curve = hv.Curve([])
+        reference_shape = self._reference_shape()
+        if reference_shape is not None:
+            r, z, _ = reference_shape
+            reference_curve = hv.Curve((np.append(r, r[0]), np.append(z, z[0]))).opts(
                 color="gray", line_dash="dashed", line_width=1.5, show_legend=False
             )
         # Free points are drawn by the point draw tool
-        if not self.has_target() or shape.is_points:
-            return empty * reference
+        if not shape.has_target or shape.is_points:
+            return empty * reference_curve
         if shape.param_weights is not None:
-            return self._plot_weighted_boundary() * reference
+            return self._plot_weighted_boundary() * reference_curve
         # The boundary points, so that extra points appended to the outline
         # are not drawn as part of the boundary curve
-        return self._plot_outline_shape(shape.param_r, shape.param_z) * reference
+        return self._plot_outline_shape(shape.param_r, shape.param_z) * reference_curve
 
-    def has_target(self):
-        """Whether there is a target shape to draw, which there is not in direct mode
-        or while a reference shape is chosen."""
+    def _reference_shape(self):
+        """The reference shape to draw, or None if there is none."""
         shape = self.plasma_shape
-        return (
-            not self.nice_settings.is_direct_mode
-            and shape.has_shape
-            and not shape.reference.is_choosing
-        )
-
-    def _reference_outline(self):
-        """The (r, z) of the reference shape drawn dashed, None if it is not drawn.
-        While a reference shape is chosen, it is drawn in place of the current one."""
-        shape = self.plasma_shape
-        reference = shape.reference
-        if reference.is_choosing:
-            return reference.candidate_outline
-        # In the reference shape view, the reference is the target shape itself
-        if (
-            self.display_settings.show_reference_shape
-            and reference.r is not None
-            and not shape.is_reference
-        ):
-            return reference.r, reference.z
+        if shape.reference.is_choosing:
+            return shape.reference.preview_shape
+        if self.display_settings.show_reference_shape and not shape.is_reference:
+            return shape.reference.shape
         return None
 
     @pn.depends(
@@ -509,6 +496,9 @@ class NicePlotter(Viewer):
         "nice_settings.mode",
         "nice_settings.machine_preset",
         "plasma_shape.redraw",
+        "plasma_shape.reference.preview_shape",
+        "plasma_shape.reference.source",
+        "display_settings.show_reference_shape",
     )
     def _legend_html(self):
         """The legend of the lines in the plot."""
@@ -523,7 +513,7 @@ class NicePlotter(Viewer):
                 "Target shape",
                 "2px solid blue",
                 shapes
-                and self.has_target()
+                and shape.has_target
                 and not shape.is_points
                 # A weighted boundary is coloured by its weights
                 and shape.param_weights is None,
@@ -531,7 +521,7 @@ class NicePlotter(Viewer):
             (
                 "Reference shape",
                 "2px dashed gray",
-                shapes and self._reference_outline() is not None,
+                shapes and self._reference_shape() is not None,
             ),
             (
                 "Separatrix",
@@ -542,7 +532,7 @@ class NicePlotter(Viewer):
             (
                 "Target gaps",
                 "2px dashed blue",
-                gaps and self.display_settings.show_target_gaps and self.has_target(),
+                gaps and self.display_settings.show_target_gaps and shape.has_target,
             ),
             (
                 "Result gaps",
@@ -970,7 +960,7 @@ class NicePlotter(Viewer):
         equilibrium = self.communicator.equilibrium
         target, result = [], []
         if gaps is not None:
-            if self.display_settings.show_target_gaps and self.has_target():
+            if self.display_settings.show_target_gaps and shape.has_target:
                 inputs = gaps.shape_inputs(shape.target_x_points)
                 target = gaps.measure(shape.outline_r, shape.outline_z, **inputs)
             if self.display_settings.show_result_gaps and self.communicator.converged:
