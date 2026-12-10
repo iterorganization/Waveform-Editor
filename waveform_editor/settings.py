@@ -96,6 +96,11 @@ class NiceSettings(param.Parameterized):
         label="NICE environment variables",
         doc="Environment variables for NICE",
     )
+    warm_start = param.Boolean(
+        default=True,
+        label="Warm start",
+        doc="Start each run from the last converged result.",
+    )
 
     md_pf_active = param.ClassSelector(
         class_=MachineDescription,

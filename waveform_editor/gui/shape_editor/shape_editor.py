@@ -569,7 +569,9 @@ class ShapeEditor(Viewer):
         set_xml_parameter(
             xml_params, "algoMode", 11 if self.nice_settings.is_direct_mode else 31
         )
-        start = self.communicator.start_mode(self.nice_settings.is_direct_mode)
+        start = self.communicator.start_mode(
+            self.nice_settings.is_direct_mode, self.nice_settings.warm_start
+        )
         start_from_scratch = int(start is Start.SCRATCH)
         # Only let NICE output a GGD grid when starting from scratch, to avoid
         # (de)serialization overhead
