@@ -339,6 +339,16 @@ class SettingsModal(Viewer):
                     pn.Param(self.nice_settings.param.environment, show_name=False),
                 ),
             ),
+            self._section_label("Runs"),
+            self._settings_section(
+                self._form_row(
+                    "Warm start",
+                    pn.widgets.Checkbox.from_param(
+                        self.nice_settings.param.warm_start,
+                        name="Start from the last converged result",
+                    ),
+                ),
+            ),
             self._parameters_section(),
         )
 

@@ -421,6 +421,9 @@ This section includes settings for:
   for the inverse mode and direct mode executable paths respectively.
 * Any environment variables that NICE requires. These are stored as a dictionary of strings.
   For example: ``{'LD_LIBRARY_PATH': '/home/user/.local/lib'}``
+* **Warm start**: whether a run starts from the last converged result, which is
+  faster. You can turn it off to start every run from scratch, which may be useful for 
+  example when NICE fails to converge.
 
 Below these, **NICE parameters** lists the parameters NICE is run with, alongside
 the value it is shipped with. Edit a value there and it is kept between sessions and
