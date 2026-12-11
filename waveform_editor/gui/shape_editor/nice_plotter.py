@@ -448,7 +448,30 @@ class NicePlotter(Viewer):
     def _plot_target(self):
         """The target shape and the gaps, in one DynamicMap so that a change redraws
         the plot once rather than once per layer."""
-        return self._plot_plasma_shape() * self._plot_clearance_gaps()
+        return (
+            self._plot_plasma_shape()
+            * self._plot_target_strike_points()
+            * self._plot_clearance_gaps()
+        )
+
+    def _plot_target_strike_points(self):
+        """The strike points prescribed to the target shape, apart from its boundary.
+        Free points draw them with the point draw tool."""
+        shape = self.plasma_shape
+        points = []
+        if (
+            self.display_settings.show_target_shape
+            and self.has_target()
+            and not shape.is_points
+        ):
+            points = list(shape.shape_params.strike_points().values())
+        return hv.Points(points, kdims=["r", "z"]).opts(
+            marker="triangle",
+            size=10,
+            color="blue",
+            show_legend=False,
+            hover_tooltips=[("Target strike point (R, Z)", "@r{0.000} m, @z{0.000} m")],
+        )
 
     def _plot_plasma_shape(self):
         shape = self.plasma_shape
@@ -971,7 +994,7 @@ class NicePlotter(Viewer):
         target, result = [], []
         if gaps is not None:
             if self.display_settings.show_target_gaps and self.has_target():
-                inputs = gaps.shape_inputs(shape.target_x_points)
+                inputs = shape.target_gap_inputs(gaps)
                 target = gaps.measure(shape.outline_r, shape.outline_z, **inputs)
             if self.display_settings.show_result_gaps and self.communicator.converged:
                 time_slice = equilibrium.time_slice[0]

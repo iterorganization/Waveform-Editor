@@ -37,11 +37,13 @@ class MachineGaps(ABC):
                 level, as a list of (N, 2) arrays of (r, z).
         """
 
-    def shape_inputs(self, x_points):
+    def shape_inputs(self, x_points, strike_points=None):
         """The arguments of measure besides the outline, for a target shape.
 
         Args:
             x_points: The (r, z) of each x-point of the shape.
+            strike_points: The (r, z) of the strike points prescribed to the shape, by
+                the gap measured from their reference point.
         """
         return {}
 

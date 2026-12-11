@@ -57,29 +57,46 @@ class IterGaps(MachineGaps):
             "magnetic_axis": (quantities.magnetic_axis.r, quantities.magnetic_axis.z),
         }
 
-    def measure(self, outline_r, outline_z, separatrix=(), magnetic_axis=None):
+    def shape_inputs(self, x_points, strike_points=None):
+        return {"strike_points": strike_points or {}}
+
+    def measure(
+        self,
+        outline_r,
+        outline_z,
+        separatrix=(),
+        magnetic_axis=None,
+        strike_points=None,
+    ):
         """The gaps of an ITER plasma, with the points they are measured between.
 
         Args:
             outline_r: Radial coordinates of the plasma boundary.
             outline_z: Height coordinates of the plasma boundary.
             separatrix: The separatrix of a diverted solved equilibrium, as (N, 2)
-                arrays. Gaps 1 and 2 are only measured with one.
+                arrays. Gaps 1 and 2 are measured to it, or to the strike points.
             magnetic_axis: The (r, z) of the magnetic axis, the centre of the outline
                 is used without one.
+            strike_points: The (r, z) of the strike points prescribed to a target
+                shape, by gap, which gaps 1 and 2 are measured to without a separatrix.
         """
         r, z = np.asarray(outline_r), np.asarray(outline_z)
         axis = magnetic_axis or geometric_centre(r, z)
+        strike_points = strike_points or {}
         gaps = []
 
         for sign, key in ((-1, "gap1"), (1, "gap2")):
             point = GAP_POINTS[key]
             if separatrix:
                 target, distance = closest_contour_point(point, separatrix)
-                distance *= sign * _side_of_axis(target, point, axis)
-                gaps.append(MeasuredGap(key, point, target, distance))
+            elif key in strike_points:
+                target = strike_points[key]
+                distance = np.linalg.norm(np.subtract(target, point))
             else:
                 gaps.append(MeasuredGap(key, point, point, None))
+                continue
+            distance *= sign * _side_of_axis(target, point, axis)
+            gaps.append(MeasuredGap(key, point, target, distance))
 
         for key in ("gap4", "gap5"):
             point = GAP_POINTS[key]
