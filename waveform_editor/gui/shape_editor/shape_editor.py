@@ -91,7 +91,8 @@ class ShapeEditor(Viewer):
             ),
             ["equilibrium", "converged"],
         )
-        self.plasma_properties.param.watch(self._scale_coil_currents, "ip")
+        self.plasma_properties.param.watch(self._on_ip, "ip")
+        self.plasma_shape.reference.param.watch(self._on_reference_set, "was_set")
         self.nice_plotter = NicePlotter(
             communicator=self.communicator,
             plasma_shape=self.plasma_shape,
@@ -320,10 +321,32 @@ class ShapeEditor(Viewer):
         """Keep the open tab open when the tabs are rebuilt."""
         self._active_tab = event.new + (not self.nice_settings.is_inverse_mode)
 
-    def _scale_coil_currents(self, event):
-        """Scale the coil currents with the plasma current, when that is enabled."""
+    def _on_ip(self, event):
+        """Scale the coil currents with the plasma current, when that is enabled, and
+        check it against the reference equilibrium's."""
         if self.plasma_properties.scale_coil_currents:
             self.coil_currents.scale_to_ip(event.new)
+        self._check_ip(event.new)
+
+    def _check_ip(self, ip):
+        """Warn when the plasma current is far from the reference equilibrium's."""
+        reference_ip = self.plasma_shape.reference.ip
+        if reference_ip and abs(ip - reference_ip) > 0.2 * abs(reference_ip):
+            pn.state.notifications.warning(
+                f"Plasma current {ip / 1e6:.3g} MA differs from the reference "
+                f"equilibrium's {reference_ip / 1e6:.3g} MA"
+            )
+
+    def _on_reference_set(self, event):
+        """Load the plasma properties of the slice the reference shape is from, when
+        asked, else check the plasma current against the reference's."""
+        reference = self.plasma_shape.reference
+        if reference.from_ids and reference.load_properties:
+            self.plasma_properties.load_from(
+                reference.input_outline.uri, reference.input_outline.time
+            )
+        else:
+            self._check_ip(self.plasma_properties.ip)
 
     def _load_slice(self, uri, ids_name, time=0):
         """Load an IDS slice and return it.

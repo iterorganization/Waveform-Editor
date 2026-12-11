@@ -41,6 +41,12 @@ class ReferenceShape(Viewer):
     origin = param.String(precedence=-1, doc="Where the reference is from.")
     shape_params = param.ClassSelector(class_=PlasmaShapeParams)
     nice_settings = param.ClassSelector(class_=NiceSettings)
+    load_properties = param.Boolean(
+        default=True,
+        label="Also load plasma properties",
+        doc="Load the plasma properties of the slice the reference shape is set from.",
+    )
+    was_set = param.Event(doc="Triggered once the reference shape is set.")
 
     def __init__(self, on_set, **params):
         """
@@ -51,10 +57,13 @@ class ReferenceShape(Viewer):
             nice_settings=settings.nice, display_settings=settings.display, **params
         )
         self._on_set = on_set
-        # The outline set, its x-points if known, and whether it is of an equilibrium
+        # The outline set, its x-points if known, whether it is of an equilibrium,
+        # the plasma current of that, and whether it is of the equilibrium IDS
         self.r = self.z = None
         self.x_points = []
         self.of_equilibrium = False
+        self.ip = None
+        self.from_ids = False
         self.input_outline.param.watch(self._load_preview, "load")
         self._source_select = pn.widgets.Select.from_param(
             self.param.source,
@@ -127,8 +136,11 @@ class ReferenceShape(Viewer):
                 if node.critical_type == 1
                 and (i == 1 or np.hypot(r - node.r, z - node.z).min() < 0.01)
             ][:2]
+            ip = equilibrium.time_slice[0].global_quantities.ip
+            self.ip = float(ip) if ip.has_value else None
         self.r, self.z = list(r), list(z)
         self.of_equilibrium = equilibrium is not None
+        self.from_ids = self.source == self.SOURCE_IDS
         self.origin = {
             self.SOURCE_DEFAULT: f"{self.nice_settings.machine_preset} default",
             self.SOURCE_RESULT: "NICE result",
@@ -137,11 +149,14 @@ class ReferenceShape(Viewer):
             ),
         }[self.source]
         self._on_set()
+        self.param.trigger("was_set")
 
     def clear(self):
         """Have no reference shape, for one to be chosen first."""
         self.r = self.z = None
         self.x_points = []
+        self.ip = None
+        self.from_ids = False
         self.param.update(origin="", source=self.SOURCE_NONE)
 
     @param.depends("source", watch=True)
@@ -197,19 +212,28 @@ class ReferenceShape(Viewer):
                 sizing_mode="stretch_width",
                 margin=0,
             ),
-            pn.widgets.Button(
-                name="Set reference shape",
-                button_type="primary",
-                # Until there is a reference shape to set
-                disabled=pn.bind(
-                    lambda source, preview: (
-                        source == self.SOURCE_NONE
-                        or (source == self.SOURCE_IDS and preview is None)
+            pn.Row(
+                pn.widgets.Button(
+                    name="Set reference shape",
+                    button_type="primary",
+                    # Until there is a reference shape to set
+                    disabled=pn.bind(
+                        lambda source, preview: (
+                            source == self.SOURCE_NONE
+                            or (source == self.SOURCE_IDS and preview is None)
+                        ),
+                        self.param.source,
+                        self.param.preview,
                     ),
-                    self.param.source,
-                    self.param.preview,
+                    margin=0,
+                    on_click=self.set,
+                ),
+                pn.widgets.Checkbox.from_param(
+                    self.param.load_properties,
+                    visible=self.param.source.rx() == self.SOURCE_IDS,
+                    align="center",
+                    margin=(0, 0, 0, 10),
                 ),
                 margin=0,
-                on_click=self.set,
             ),
         )

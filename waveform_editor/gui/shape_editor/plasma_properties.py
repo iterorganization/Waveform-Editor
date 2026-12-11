@@ -342,7 +342,7 @@ class PlasmaProperties(Viewer):
     )
     ip = param.Number(default=None, precedence=-1, doc="The plasma current [A].")
     scale_coil_currents = param.Boolean(
-        default=False,
+        default=True,
         label="Scale coil currents with the plasma current",
         doc="Scale the coil currents by the change of the plasma current, which keeps "
         "the plasma shape for the same plasma profiles.",
@@ -447,6 +447,14 @@ class PlasmaProperties(Viewer):
         ("_r0", "vacuum_toroidal_field/r0"),
         ("_b0", "vacuum_toroidal_field/b0(0)"),
     ]
+
+    def load_from(self, uri, time):
+        """Load the properties of a slice of an equilibrium IDS, as the IDS source."""
+        source = self._ids_source
+        if (source.uri, source.time) == (uri, time):
+            self._do_load()
+        else:
+            source.param.update(uri=uri, time=time)
 
     def _do_load(self, _event=None):
         """Load all scalar properties from the global IDS URI, then load profiles."""

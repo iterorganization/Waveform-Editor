@@ -194,14 +194,21 @@ class CoilCurrents(Viewer):
             f"- {c.coil_name}: {c.current:.0f} A, limit {c.current_limit:.0f} A"
             for c in beyond
         ]
+        at_ip = (
+            f" at Ip = {self.reference_ip / 1e6:.3g} MA" if self.reference_ip else ""
+        )
         self.limit_alert.object = "\n".join(
-            ["**The following coils are beyond their current limit:**", "", *lines]
+            [
+                f"**The following coils are beyond their current limit{at_ip}:**",
+                "",
+                *lines,
+            ]
         )
         self.limit_alert.visible = bool(beyond)
 
         if beyond:
             pn.state.notifications.error(
-                "Some coils are beyond their current limit, "
+                f"Some coils are beyond their current limit{at_ip}, "
                 "see the list below the flux map for more information.",
                 duration=10000,
             )
@@ -294,14 +301,8 @@ class CoilCurrents(Viewer):
         Args:
             ip: The new plasma current [A].
         """
-        if self.reference_ip is None:
-            pn.state.notifications.info(
-                "Run NICE first: the coil currents are scaled from the plasma "
-                "current of the last run."
-            )
-            return
-        # There is no scale factor to or from a plasma current of 0 A
-        if ip == 0 or self.reference_ip == 0:
+        # Nothing to scale from before the first NICE run, or to or from 0 A
+        if not self.reference_ip or ip == 0:
             return
         factor = ip / self.reference_ip
         for coil in self.coils:

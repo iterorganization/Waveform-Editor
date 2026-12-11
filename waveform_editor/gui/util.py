@@ -95,6 +95,10 @@ class EquilibriumInput(Viewer):
         default=0.0, allow_None=True, doc="A time typed in, snapped to a slice"
     )
 
+    def __init__(self, **params):
+        super().__init__(**params)
+        self.param.watch(self._load_slice, ["uri", "time"])
+
     def __panel__(self):
         return pn.Column(
             pn.pane.HTML("<b>Equilibrium IDS source</b>", margin=(0, 0, 6, 0)),
@@ -144,34 +148,30 @@ class EquilibriumInput(Viewer):
             # Show the snapped time, also when it leaves the typed time behind
             self.typed_time = self.time
 
-    @param.depends("time", watch=True)
-    async def _load_time(self):
-        """Show the time of the slice in use, also when the slider set it, and load
-        it for whoever is listening."""
-        self.typed_time = self.time
+    async def _load_slice(self, *events):
+        """Read the times an entered IDS holds a slice for, so that only those can be
+        chosen, and load the slice of the time in use, or of the first one, for
+        whoever is listening."""
+        if self.uri != self.uri.strip():
+            self.uri = self.uri.strip()  # loaded again, without the spaces
+            return
         self.reading = True
         # The moment the browser needs to show the spinner before this session is busy
         await asyncio.sleep(0.05)
-        self.param.trigger("load")
-        self.reading = False
-
-    @param.depends("uri", watch=True)
-    async def _read_times(self):
-        """Read the times the IDS holds a slice for, so that only those can be
-        chosen."""
-        if self.uri != self.uri.strip():
-            self.uri = self.uri.strip()  # reads the times again, without the spaces
-            return
-        self.reading = True
-        await asyncio.sleep(0.05)
-        self.times = self._ids_times()
-        if len(self.times) > 1:
-            self.step = (self.times[-1] - self.times[0]) / (len(self.times) - 1)
-        self.reading = False
-        if self.times and self.time == self.times[0]:
-            await self._load_time()  # the time is unchanged, so not loaded by itself
-        elif self.times:
-            self.time = self.times[0]
+        try:
+            if any(event.name == "uri" for event in events):
+                self.times = self._ids_times()
+                if len(self.times) > 1:
+                    self.step = (self.times[-1] - self.times[0]) / (len(self.times) - 1)
+                if not self.times:
+                    return
+                if self.time not in self.times:
+                    self.time = self.times[0]  # loaded by its change
+                    return
+            self.typed_time = self.time  # also when the slider set it
+            self.param.trigger("load")
+        finally:
+            self.reading = False
 
     def _ids_times(self):
         """The times of the equilibrium IDS at the URI, empty when it cannot be read.
