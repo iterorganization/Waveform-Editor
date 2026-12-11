@@ -1,6 +1,7 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
+import panel as pn
 import pytest
 
 from waveform_editor import settings
@@ -21,9 +22,9 @@ def test_exit_asks_confirmation(gui):
 
 def test_shutdown_stops_servers(gui):
     with (
-        patch.dict("panel.io.state.state._servers", {"id": None}),
-        patch("panel.io.state.state.execute", side_effect=lambda cb: asyncio.run(cb())),
-        patch("panel.io.state.state.kill_all_servers") as kill_all_servers,
+        patch.dict(pn.state._servers, {"id": None}),
+        patch.object(pn.state, "execute", side_effect=lambda cb: asyncio.run(cb())),
+        patch.object(pn.state, "kill_all_servers") as kill_all_servers,
         patch.object(gui.shape_editor, "stop_nice", AsyncMock()) as stop_nice,
     ):
         gui._shutdown()
