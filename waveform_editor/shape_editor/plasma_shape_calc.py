@@ -12,10 +12,9 @@ def x_points_from_params(params):
     Args:
         params: The arguments of compute_outline_from_params.
     """
-    x_points = [(params["rx"], params["zx"])]
     if params["rx_upper"] is not None:
-        x_points.append((params["rx_upper"], params["zx_upper"]))
-    return x_points
+        return [(params["rx"], params["zx"]), (params["rx_upper"], params["zx_upper"])]
+    return [(params["rx"], params["zx"])] if params.get("lower_x_point", True) else []
 
 
 def _divertor_leg(midplane, x_point, n_points, angle=None):
@@ -81,6 +80,7 @@ def compute_outline_from_params(
     n_desired_bnd_points,
     rx_upper=None,
     zx_upper=None,
+    lower_x_point=True,
     leg_angle_outer=None,
     leg_angle_inner=None,
 ):
@@ -100,6 +100,8 @@ def compute_outline_from_params(
         n_desired_bnd_points: Number of desired boundary points.
         rx_upper: Major radius of a second x-point, for a double null plasma.
         zx_upper: Height of that second x-point.
+        lower_x_point: Whether the lower half runs to the x-point (rx, zx), or
+            mirrors the upper half for a limiter plasma. A double null keeps both.
         leg_angle_outer: Direction [deg] the outer divertor leg leaves the lower
             x-point in, counter-clockwise from the outward radial direction (about
             20 for ITER); None for a circular arc. The legs of an upper x-point
@@ -134,8 +136,11 @@ def compute_outline_from_params(
             points += _divertor_leg((r0 - a, z0), x_point, n_leg, inner)
             points += _divertor_leg((r0 + a, z0), x_point, n_leg, outer)
     else:
-        # First segment: main plasma shape
-        theta1 = math.pi / (nb_point1 - 1)
+        # First segment: main plasma shape, all of it without an x-point
+        if lower_x_point:
+            theta1 = math.pi / (nb_point1 - 1)
+        else:
+            nb_point1, theta1 = nb_desired_point, 2 * math.pi / nb_desired_point
         asin_delta = math.asin(delta)
         for i in range(nb_point1):
             theta = i * theta1
@@ -143,11 +148,12 @@ def compute_outline_from_params(
             z = z0 + a * kappa * math.sin(theta)
             points.append((r, z))
 
-        # Second and third arc: the divertor legs
-        points += _divertor_leg((r0 - a, z0), (rx, zx), nb_point2, leg_angle_inner)
-        points += _divertor_leg((r0 + a, z0), (rx, zx), nb_point3, leg_angle_outer)
+        if lower_x_point:
+            # Second and third arc: the divertor legs
+            points += _divertor_leg((r0 - a, z0), (rx, zx), nb_point2, leg_angle_inner)
+            points += _divertor_leg((r0 + a, z0), (rx, zx), nb_point3, leg_angle_outer)
 
-        points.append((rx, zx))
+            points.append((rx, zx))
 
     # Sort points by angle from centroid
     mean_r = sum(p[0] for p in points) / len(points)
@@ -244,7 +250,7 @@ def outline_distances(r, z, outline_r, outline_z):
 
 
 def fit_params_to_outline(
-    outline_r, outline_z, n_points, x_points=(), leg_angles=False
+    outline_r, outline_z, n_points, x_points=(), leg_angles=False, lower_x_point=True
 ):
     """The parameters whose shape comes closest to an outline, with the x-points kept
     in place.
@@ -257,6 +263,8 @@ def fit_params_to_outline(
             lowest point of the outline is its x-point; with two, it is a double null.
         leg_angles: Whether to fit the directions the legs leave the x-point in too,
             instead of circular arcs.
+        lower_x_point: Whether the shape has a lower x-point when none is given;
+            without, it is a limiter shape.
 
     Returns:
         The fitted arguments of compute_outline_from_params, and the distances
@@ -270,6 +278,8 @@ def fit_params_to_outline(
     top = z.argmax()
     x_point = x_points[0] if x_points else (r[z.argmin()], z_min)
     upper = x_points[1] if len(x_points) > 1 else (None, None)
+    lower_x_point = lower_x_point or bool(x_points)
+    leg_angles = leg_angles and lower_x_point  # a limiter shape has no legs
     start = {
         "n_desired_bnd_points": n_points,
         "a": a,
@@ -281,6 +291,7 @@ def fit_params_to_outline(
         "zx": x_point[1],
         "rx_upper": upper[0],
         "zx_upper": upper[1],
+        "lower_x_point": lower_x_point,
         "leg_angle_outer": 20.0 if leg_angles else None,
         "leg_angle_inner": 120.0 if leg_angles else None,
     }
