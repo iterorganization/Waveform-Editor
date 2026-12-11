@@ -91,7 +91,8 @@ class ShapeEditor(Viewer):
             ),
             ["equilibrium", "converged"],
         )
-        self.plasma_properties.param.watch(self._scale_coil_currents, "ip")
+        self.plasma_properties.param.watch(self._on_ip, "ip")
+        self.plasma_shape.reference.param.watch(self._on_reference_set, "was_set")
         self.nice_plotter = NicePlotter(
             communicator=self.communicator,
             plasma_shape=self.plasma_shape,
@@ -150,6 +151,18 @@ class ShapeEditor(Viewer):
             disabled=self.communicator.param.any_running.rx.not_(),
             margin=(10, 10, 2, 0),
         )
+        button_reset = pn.widgets.Button(
+            name="Reset NICE",
+            button_type="warning",
+            icon="refresh",
+            on_click=self.reset_nice,
+            disabled=self.communicator.param.processing.rx(),
+            description=(
+                "Stop NICE and forget its results, so the next run starts from "
+                "scratch with the coil currents of the machine description"
+            ),
+            margin=(10, 10, 2, 0),
+        )
         nice_mode_radio = nice_mode_toggle(self.nice_settings, margin=(10, 0, 2, 0))
         run_msg = "Restore a previous converged NICE run"
         run_label = pn.pane.HTML(
@@ -174,6 +187,7 @@ class ShapeEditor(Viewer):
                 auto_run_label,
                 auto_run_switch,
                 cannot_run_hint,
+                button_reset,
                 button_stop,
                 button_start,
                 align="center",
@@ -320,10 +334,32 @@ class ShapeEditor(Viewer):
         """Keep the open tab open when the tabs are rebuilt."""
         self._active_tab = event.new + (not self.nice_settings.is_inverse_mode)
 
-    def _scale_coil_currents(self, event):
-        """Scale the coil currents with the plasma current, when that is enabled."""
+    def _on_ip(self, event):
+        """Scale the coil currents with the plasma current, when that is enabled, and
+        check it against the reference equilibrium's."""
         if self.plasma_properties.scale_coil_currents:
             self.coil_currents.scale_to_ip(event.new)
+        self._check_ip(event.new)
+
+    def _check_ip(self, ip):
+        """Warn when the plasma current is far from the reference equilibrium's."""
+        reference_ip = self.plasma_shape.reference.ip
+        if reference_ip and abs(ip - reference_ip) > 0.2 * abs(reference_ip):
+            pn.state.notifications.warning(
+                f"Plasma current {ip / 1e6:.3g} MA differs from the reference "
+                f"equilibrium's {reference_ip / 1e6:.3g} MA"
+            )
+
+    def _on_reference_set(self, event):
+        """Load the plasma properties of the slice the reference shape is from, when
+        asked, else check the plasma current against the reference's."""
+        reference = self.plasma_shape.reference
+        if reference.from_ids and reference.load_properties:
+            self.plasma_properties.load_from(
+                reference.input_outline.uri, reference.input_outline.time
+            )
+        else:
+            self._check_ip(self.plasma_properties.ip)
 
     def _load_slice(self, uri, ids_name, time=0):
         """Load an IDS slice and return it.
@@ -688,6 +724,17 @@ class ShapeEditor(Viewer):
         logger.info("Stopping NICE...")
         self._inputs_changed = False
         await self.communicator.close()
+
+    async def reset_nice(self, event=None):
+        """Forget the results and stop NICE, so the next run starts from scratch with
+        the coil currents of the machine description."""
+        await self.stop_nice()
+        self._clear_results()
+        self.coil_currents.reset()
+        pn.state.notifications.info(
+            "NICE reset: the next run starts from scratch with the coil currents of "
+            "the machine description."
+        )
 
     async def run_machine_default(self, event=None):
         """Run NICE inverse on the default shape of the selected machine."""

@@ -169,21 +169,29 @@ class CoilCurrents(Viewer):
             pf_active: pf_active IDS containing coils with current values.
         """
         self.reference_ip = None
-        if not pf_active:
-            self.coils = []
-            return
-
-        new_coils = []
-        for coil in pf_active.coil:
-            coil_current = coil.current
-            entry = CoilCurrentEntry(
+        self.coils = [
+            CoilCurrentEntry(
                 coil_name=str(coil.name),
-                current=coil_current.data[0] if coil_current.data.has_value else None,
+                current=coil.current.data[0] if coil.current.data.has_value else None,
                 current_limit=current_limit(coil),
             )
-            new_coils.append(entry)
+            for coil in (pf_active.coil if pf_active else [])
+        ]
+        self.initial_currents = [coil.current for coil in self.coils]
+        self._warn_exceeded()
 
-        self.coils = new_coils
+    def reset(self):
+        """Restore the coil currents of the machine description, with no coil fixed
+        or penalized."""
+        self.reference_ip = None
+        self.coils = [
+            CoilCurrentEntry(
+                coil_name=coil.coil_name,
+                current=current,
+                current_limit=coil.current_limit,
+            )
+            for coil, current in zip(self.coils, self.initial_currents, strict=True)
+        ]
         self._warn_exceeded()
 
     def _warn_exceeded(self):
@@ -194,14 +202,21 @@ class CoilCurrents(Viewer):
             f"- {c.coil_name}: {c.current:.0f} A, limit {c.current_limit:.0f} A"
             for c in beyond
         ]
+        at_ip = (
+            f" at Ip = {self.reference_ip / 1e6:.3g} MA" if self.reference_ip else ""
+        )
         self.limit_alert.object = "\n".join(
-            ["**The following coils are beyond their current limit:**", "", *lines]
+            [
+                f"**The following coils are beyond their current limit{at_ip}:**",
+                "",
+                *lines,
+            ]
         )
         self.limit_alert.visible = bool(beyond)
 
         if beyond:
             pn.state.notifications.error(
-                "Some coils are beyond their current limit, "
+                f"Some coils are beyond their current limit{at_ip}, "
                 "see the list below the flux map for more information.",
                 duration=10000,
             )
@@ -294,14 +309,8 @@ class CoilCurrents(Viewer):
         Args:
             ip: The new plasma current [A].
         """
-        if self.reference_ip is None:
-            pn.state.notifications.info(
-                "Run NICE first: the coil currents are scaled from the plasma "
-                "current of the last run."
-            )
-            return
-        # There is no scale factor to or from a plasma current of 0 A
-        if ip == 0 or self.reference_ip == 0:
+        # Nothing to scale from before the first NICE run, or to or from 0 A
+        if not self.reference_ip or ip == 0:
             return
         factor = ip / self.reference_ip
         for coil in self.coils:
