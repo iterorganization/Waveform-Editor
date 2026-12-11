@@ -18,14 +18,17 @@ def x_points_from_params(params):
     return x_points
 
 
-def _divertor_leg(midplane, x_point, n_points):
+def _divertor_leg(midplane, x_point, n_points, angle=None):
     """The points of a divertor leg, which runs from a point on the midplane to the
-    x-point along the arc that leaves the midplane vertically.
+    x-point along the arc that leaves the midplane vertically, or along the parabola
+    that also reaches the x-point in a given direction.
 
     Args:
         midplane: The (r, z) the leg starts at, on the inner or outer midplane.
         x_point: The (r, z) of the x-point the leg ends at.
         n_points: Number of points of the leg, excluding its two ends.
+        angle: Direction [deg] the leg leaves the x-point in, counter-clockwise from
+            the outward radial direction; None for the arc.
 
     Returns:
         List of (r, z) along the leg, from the midplane towards the x-point.
@@ -33,6 +36,21 @@ def _divertor_leg(midplane, x_point, n_points):
     (r_start, z_start), (rx, zx) = midplane, x_point
     dr, dz = rx - r_start, zx - z_start
     fractions = [(i + 1) / (n_points + 1) for i in range(n_points)]
+    if angle is not None:
+        u_r, u_z = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        # The control point is where the line from the x-point in that direction
+        # meets the vertical through the midplane point
+        t = (r_start - rx) / u_r if abs(u_r) > 1e-9 else -1.0
+        control = (r_start, zx + t * u_z)
+        if t < 0 or not min(z_start, zx) <= control[1] <= max(z_start, zx):
+            control = ((r_start + rx) / 2, (z_start + zx) / 2)  # a straight leg
+        return [
+            (
+                (1 - f) ** 2 * r_start + 2 * (1 - f) * f * control[0] + f**2 * rx,
+                (1 - f) ** 2 * z_start + 2 * (1 - f) * f * control[1] + f**2 * zx,
+            )
+            for f in fractions
+        ]
     if abs(dr) < abs(dz) * 1e-6:  # the x-point is straight above or below
         return [(r_start + f * dr, z_start + f * dz) for f in fractions]
 
@@ -63,6 +81,8 @@ def compute_outline_from_params(
     n_desired_bnd_points,
     rx_upper=None,
     zx_upper=None,
+    leg_angle_outer=None,
+    leg_angle_inner=None,
 ):
     """Compute plasma boundary outline from parameterized shape inputs.
 
@@ -80,6 +100,11 @@ def compute_outline_from_params(
         n_desired_bnd_points: Number of desired boundary points.
         rx_upper: Major radius of a second x-point, for a double null plasma.
         zx_upper: Height of that second x-point.
+        leg_angle_outer: Direction [deg] the outer divertor leg leaves the lower
+            x-point in, counter-clockwise from the outward radial direction (about
+            20 for ITER); None for a circular arc. The legs of an upper x-point
+            mirror it.
+        leg_angle_inner: The same for the inner leg (about 120 for ITER).
 
     Returns:
         Tuple of (outline_r, outline_z) coordinate lists.
@@ -101,9 +126,13 @@ def compute_outline_from_params(
         x_points = [(rx, zx), (rx_upper, zx_upper)]
         n_leg = (nb_desired_point - len(x_points) - 2) // 4
         points += [(r0 - a, z0), (r0 + a, z0), *x_points]
-        for x_point in x_points:
-            points += _divertor_leg((r0 - a, z0), x_point, n_leg)
-            points += _divertor_leg((r0 + a, z0), x_point, n_leg)
+        for x_point, sign in zip(x_points, (1, -1), strict=True):
+            inner, outer = (
+                None if angle is None else sign * angle
+                for angle in (leg_angle_inner, leg_angle_outer)
+            )
+            points += _divertor_leg((r0 - a, z0), x_point, n_leg, inner)
+            points += _divertor_leg((r0 + a, z0), x_point, n_leg, outer)
     else:
         # First segment: main plasma shape
         theta1 = math.pi / (nb_point1 - 1)
@@ -115,8 +144,8 @@ def compute_outline_from_params(
             points.append((r, z))
 
         # Second and third arc: the divertor legs
-        points += _divertor_leg((r0 - a, z0), (rx, zx), nb_point2)
-        points += _divertor_leg((r0 + a, z0), (rx, zx), nb_point3)
+        points += _divertor_leg((r0 - a, z0), (rx, zx), nb_point2, leg_angle_inner)
+        points += _divertor_leg((r0 + a, z0), (rx, zx), nb_point3, leg_angle_outer)
 
         points.append((rx, zx))
 
@@ -214,7 +243,9 @@ def outline_distances(r, z, outline_r, outline_z):
     return np.linalg.norm(points[:, None] - closest, axis=2).min(axis=1)
 
 
-def fit_params_to_outline(outline_r, outline_z, n_points, x_points=()):
+def fit_params_to_outline(
+    outline_r, outline_z, n_points, x_points=(), leg_angles=False
+):
     """The parameters whose shape comes closest to an outline, with the x-points kept
     in place.
 
@@ -224,6 +255,8 @@ def fit_params_to_outline(outline_r, outline_z, n_points, x_points=()):
         n_points: The number of boundary points of the shape.
         x_points: The (r, z) of its x-points, the lower one first. Without, the
             lowest point of the outline is its x-point; with two, it is a double null.
+        leg_angles: Whether to fit the directions the legs leave the x-point in too,
+            instead of circular arcs.
 
     Returns:
         The fitted arguments of compute_outline_from_params, and the distances
@@ -248,6 +281,8 @@ def fit_params_to_outline(outline_r, outline_z, n_points, x_points=()):
         "zx": x_point[1],
         "rx_upper": upper[0],
         "zx_upper": upper[1],
+        "leg_angle_outer": 20.0 if leg_angles else None,
+        "leg_angle_inner": 120.0 if leg_angles else None,
     }
     ranges = {
         "a": (0.5 * a, 1.5 * a),
@@ -258,6 +293,8 @@ def fit_params_to_outline(outline_r, outline_z, n_points, x_points=()):
     }
     if upper[0] is not None:  # a double null takes its shape from its x-points instead
         del ranges["kappa"], ranges["delta"]
+    if leg_angles:
+        ranges |= {"leg_angle_outer": (0, 90), "leg_angle_inner": (90, 180)}
 
     def misfit(fitted):
         fit_r, fit_z = compute_outline_from_params(**fitted)

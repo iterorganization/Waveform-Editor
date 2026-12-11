@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from waveform_editor.settings import NiceSettings
@@ -46,3 +47,27 @@ def test_fit_shape_to_gap():
     fitted = gaps.fit_shape(SHAPE, {"gap4": gap4 + 0.03}, ranges)
     reached = gaps.compute_gaps(*compute_outline_from_params(**fitted), **inputs)
     assert reached["gap4"] == pytest.approx(gap4 + 0.03, abs=5e-3)
+
+
+def test_leg_angles():
+    r, z = compute_outline_from_params(**SHAPE, leg_angle_outer=20, leg_angle_inner=120)
+    i = np.argmin(z)
+    directions = sorted(
+        np.degrees(np.arctan2(z[j] - z[i], r[j] - r[i]))
+        for j in ((i - 1) % len(r), (i + 1) % len(r))
+    )
+    assert directions == pytest.approx([20, 120], abs=3)
+    assert compute_outline_from_params(
+        **SHAPE, leg_angle_outer=None, leg_angle_inner=None
+    ) == compute_outline_from_params(**SHAPE)
+
+
+def test_fit_leg_angles():
+    r, z = compute_outline_from_params(**SHAPE, leg_angle_outer=25, leg_angle_inner=115)
+    fitted, distances = fit_params_to_outline(
+        r, z, 100, [(SHAPE["rx"], SHAPE["zx"])], leg_angles=True
+    )
+    assert distances.max() < 1e-2
+    assert [fitted["leg_angle_outer"], fitted["leg_angle_inner"]] == pytest.approx(
+        [25, 115], abs=2
+    )

@@ -60,6 +60,7 @@ class PlasmaShape(Viewer):
 
     # The shape parameters that are fitted to the gaps
     FIT_PARAMS = ("a", "center_r", "center_z", "kappa", "delta", "rx", "zx")
+    LEG_ANGLES = ("leg_angle_outer", "leg_angle_inner")
     # How far a fitted shape may miss what it is fitted to without a warning [m]
     FIT_TOLERANCE = 0.005
 
@@ -301,6 +302,8 @@ class PlasmaShape(Viewer):
             n_desired_bnd_points=p.n_desired_bnd_points,
             rx_upper=p.rx_upper if p.second_x_point else None,
             zx_upper=p.zx_upper if p.second_x_point else None,
+            leg_angle_outer=p.leg_angle_outer if p.leg_angles else None,
+            leg_angle_inner=p.leg_angle_inner if p.leg_angles else None,
         )
 
     def _refine_shape(self, r, z):
@@ -377,7 +380,7 @@ class PlasmaShape(Viewer):
         p = self.shape_params
         x_points = sorted(x_points, key=lambda point: point[1])  # the lower one first
         fitted, distances = fit_params_to_outline(
-            r, z, p.n_desired_bnd_points, x_points
+            r, z, p.n_desired_bnd_points, x_points, p.leg_angles
         )
         if distances.max() > self.FIT_TOLERANCE:
             pn.state.notifications.warning(
@@ -387,8 +390,9 @@ class PlasmaShape(Viewer):
         top = np.argmax(z)
         # A single null is ready for a double null: the second x-point at the top
         rx_upper, zx_upper = x_points[1] if len(x_points) > 1 else (r[top], z[top])
+        names = self.FIT_PARAMS + self.LEG_ANGLES * p.leg_angles
         p.param.update(
-            **{name: fitted[name] for name in self.FIT_PARAMS},
+            **{name: fitted[name] for name in names},
             second_x_point=len(x_points) > 1,
             rx_upper=float(rx_upper),
             zx_upper=float(zx_upper),

@@ -113,6 +113,13 @@ class PlasmaShapeParams(Viewer):
     zx_upper = param.Number(
         default=3.346, step=0.01, softbounds=[2, 4], label="Second x-point height"
     )
+    leg_angles = param.Boolean(default=False, label="Leg angles at the x-point")
+    leg_angle_outer = param.Number(
+        default=20, step=0.5, bounds=(0, 90), label="Outer leg angle [deg]"
+    )
+    leg_angle_inner = param.Number(
+        default=120, step=0.5, bounds=(90, 180), label="Inner leg angle [deg]"
+    )
     n_desired_bnd_points = param.Integer(
         default=100,
         bounds=(3, 5000),
@@ -156,6 +163,7 @@ class PlasmaShapeParams(Viewer):
         self.param.update(
             **{name: value for name, (value, _) in shape.items() if name in self.param},
             second_x_point=False,
+            leg_angles=False,
         )
 
     def _slider(self, n):
@@ -250,6 +258,14 @@ class PlasmaShapeParams(Viewer):
                     _slider("rx_upper"),
                     _slider("zx_upper"),
                     visible=self.param.second_x_point.rx(),
+                    sizing_mode="stretch_width",
+                    margin=0,
+                ),
+                _slider("leg_angles"),
+                pn.FlexBox(
+                    _slider("leg_angle_outer"),
+                    _slider("leg_angle_inner"),
+                    visible=self.param.leg_angles.rx(),
                     sizing_mode="stretch_width",
                     margin=0,
                 ),
