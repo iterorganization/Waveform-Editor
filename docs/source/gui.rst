@@ -469,7 +469,8 @@ Once a reference shape is set, choose how to edit the target shape before you st
 * **Shape parameterisation**: Generates the shape from a set of geometric parameters:
   the minor radius, the plasma center, the elongation, the triangularity and the
   x-point. Alternatively, you can enable **Second x-point** for a double null shape with 
-  an upper x-point as well. When you first switch to it or to **Target gaps**, the
+  an upper x-point as well, or disable **First x-point** for a limiter shape, whose
+  lower half mirrors the upper half. When you first switch to it or to **Target gaps**, the
   parameters are fitted to the reference shape of an equilibrium. A notification warns
   you when the fit misses the reference shape by more than 0.5 cm.
 * **Target gaps**: Only for the ITER and WEST presets. Edits the shape through

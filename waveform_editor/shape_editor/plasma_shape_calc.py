@@ -12,10 +12,9 @@ def x_points_from_params(params):
     Args:
         params: The arguments of compute_outline_from_params.
     """
-    x_points = [(params["rx"], params["zx"])]
     if params["rx_upper"] is not None:
-        x_points.append((params["rx_upper"], params["zx_upper"]))
-    return x_points
+        return [(params["rx"], params["zx"]), (params["rx_upper"], params["zx_upper"])]
+    return [(params["rx"], params["zx"])] if params.get("lower_x_point", True) else []
 
 
 def _divertor_leg(midplane, x_point, n_points):
@@ -63,6 +62,7 @@ def compute_outline_from_params(
     n_desired_bnd_points,
     rx_upper=None,
     zx_upper=None,
+    lower_x_point=True,
 ):
     """Compute plasma boundary outline from parameterized shape inputs.
 
@@ -80,6 +80,8 @@ def compute_outline_from_params(
         n_desired_bnd_points: Number of desired boundary points.
         rx_upper: Major radius of a second x-point, for a double null plasma.
         zx_upper: Height of that second x-point.
+        lower_x_point: Whether the lower half runs to the x-point (rx, zx), or
+            mirrors the upper half for a limiter plasma. A double null keeps both.
 
     Returns:
         Tuple of (outline_r, outline_z) coordinate lists.
@@ -105,8 +107,11 @@ def compute_outline_from_params(
             points += _divertor_leg((r0 - a, z0), x_point, n_leg)
             points += _divertor_leg((r0 + a, z0), x_point, n_leg)
     else:
-        # First segment: main plasma shape
-        theta1 = math.pi / (nb_point1 - 1)
+        # First segment: main plasma shape, all of it without an x-point
+        if lower_x_point:
+            theta1 = math.pi / (nb_point1 - 1)
+        else:
+            nb_point1, theta1 = nb_desired_point, 2 * math.pi / nb_desired_point
         asin_delta = math.asin(delta)
         for i in range(nb_point1):
             theta = i * theta1
@@ -114,11 +119,12 @@ def compute_outline_from_params(
             z = z0 + a * kappa * math.sin(theta)
             points.append((r, z))
 
-        # Second and third arc: the divertor legs
-        points += _divertor_leg((r0 - a, z0), (rx, zx), nb_point2)
-        points += _divertor_leg((r0 + a, z0), (rx, zx), nb_point3)
+        if lower_x_point:
+            # Second and third arc: the divertor legs
+            points += _divertor_leg((r0 - a, z0), (rx, zx), nb_point2)
+            points += _divertor_leg((r0 + a, z0), (rx, zx), nb_point3)
 
-        points.append((rx, zx))
+            points.append((rx, zx))
 
     # Sort points by angle from centroid
     mean_r = sum(p[0] for p in points) / len(points)
@@ -214,7 +220,9 @@ def outline_distances(r, z, outline_r, outline_z):
     return np.linalg.norm(points[:, None] - closest, axis=2).min(axis=1)
 
 
-def fit_params_to_outline(outline_r, outline_z, n_points, x_points=()):
+def fit_params_to_outline(
+    outline_r, outline_z, n_points, x_points=(), lower_x_point=True
+):
     """The parameters whose shape comes closest to an outline, with the x-points kept
     in place.
 
@@ -224,6 +232,8 @@ def fit_params_to_outline(outline_r, outline_z, n_points, x_points=()):
         n_points: The number of boundary points of the shape.
         x_points: The (r, z) of its x-points, the lower one first. Without, the
             lowest point of the outline is its x-point; with two, it is a double null.
+        lower_x_point: Whether the shape has a lower x-point when none is given;
+            without, it is a limiter shape.
 
     Returns:
         The fitted arguments of compute_outline_from_params, and the distances
@@ -248,6 +258,7 @@ def fit_params_to_outline(outline_r, outline_z, n_points, x_points=()):
         "zx": x_point[1],
         "rx_upper": upper[0],
         "zx_upper": upper[1],
+        "lower_x_point": lower_x_point or bool(x_points),
     }
     ranges = {
         "a": (0.5 * a, 1.5 * a),

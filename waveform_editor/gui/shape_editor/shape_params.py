@@ -90,6 +90,7 @@ class PlasmaShapeParams(Viewer):
         softbounds=[-1, 1],
         label="Triangularity",
     )
+    first_x_point = param.Boolean(default=True, label="First x-point")
     rx = param.Number(
         default=5.089,
         step=0.01,
@@ -156,7 +157,13 @@ class PlasmaShapeParams(Viewer):
         self.param.update(
             **{name: value for name, (value, _) in shape.items() if name in self.param},
             second_x_point=False,
+            first_x_point=True,
         )
+
+    @param.depends("first_x_point", watch=True)
+    def _without_first_x_point(self):
+        if not self.first_x_point:
+            self.second_x_point = False
 
     def _slider(self, n):
         """The widget of a parameter. The float sliders are kept, so that their
@@ -207,22 +214,34 @@ class PlasmaShapeParams(Viewer):
             margin=0,
         )
 
-    def second_x_point_input(self):
-        """The checkbox of the second x-point, which the gaps view has too."""
+    def _checkbox(self, n, help_text, **kwargs):
         return pn.Row(
-            pn.widgets.Checkbox.from_param(self.param.second_x_point),
+            pn.widgets.Checkbox.from_param(self.param[n]),
             pn.widgets.TooltipIcon(
-                value=(
-                    "NICE inverse mode fits the target LCFS boundary points by "
-                    "penalizing flux differences, but does not impose X-point "
-                    "null constraints (∇ψ = 0). The resulting equilibrium is "
-                    "not guaranteed to form two X-points and may produce only "
-                    "1 or no X-points."
-                ),
-                align="center",
-                margin=(0, 0, 0, -10),
+                value=help_text, align="center", margin=(0, 0, 0, -10)
             ),
             margin=(0, 0, 5, 0),
+            **kwargs,
+        )
+
+    def x_point_inputs(self):
+        """The checkboxes of the x-points, which the gaps view has too."""
+        return pn.Row(
+            self._checkbox(
+                "first_x_point",
+                "Without an x-point, the shape is that of a limiter plasma: its "
+                "lower half mirrors its upper half.",
+            ),
+            self._checkbox(
+                "second_x_point",
+                "NICE inverse mode fits the target LCFS boundary points by "
+                "penalizing flux differences, but does not impose X-point "
+                "null constraints (∇ψ = 0). The resulting equilibrium is "
+                "not guaranteed to form two X-points and may produce only "
+                "1 or no X-points.",
+                visible=self.param.first_x_point.rx(),
+            ),
+            margin=0,
         )
 
     def __panel__(self):
@@ -243,9 +262,14 @@ class PlasmaShapeParams(Viewer):
             ),
             _group(
                 "X-point",
-                _slider("rx"),
-                _slider("zx"),
-                self.second_x_point_input(),
+                self.x_point_inputs(),
+                pn.FlexBox(
+                    _slider("rx"),
+                    _slider("zx"),
+                    visible=self.param.first_x_point.rx(),
+                    sizing_mode="stretch_width",
+                    margin=0,
+                ),
                 pn.FlexBox(
                     _slider("rx_upper"),
                     _slider("zx_upper"),
