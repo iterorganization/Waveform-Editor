@@ -151,6 +151,18 @@ class ShapeEditor(Viewer):
             disabled=self.communicator.param.any_running.rx.not_(),
             margin=(10, 10, 2, 0),
         )
+        button_reset = pn.widgets.Button(
+            name="Reset NICE",
+            button_type="warning",
+            icon="refresh",
+            on_click=self.reset_nice,
+            disabled=self.communicator.param.processing.rx(),
+            description=(
+                "Stop NICE and forget its results, so the next run starts from "
+                "scratch with the coil currents of the machine description"
+            ),
+            margin=(10, 10, 2, 0),
+        )
         nice_mode_radio = nice_mode_toggle(self.nice_settings, margin=(10, 0, 2, 0))
         run_msg = "Restore a previous converged NICE run"
         run_label = pn.pane.HTML(
@@ -175,6 +187,7 @@ class ShapeEditor(Viewer):
                 auto_run_label,
                 auto_run_switch,
                 cannot_run_hint,
+                button_reset,
                 button_stop,
                 button_start,
                 align="center",
@@ -711,6 +724,17 @@ class ShapeEditor(Viewer):
         logger.info("Stopping NICE...")
         self._inputs_changed = False
         await self.communicator.close()
+
+    async def reset_nice(self, event=None):
+        """Forget the results and stop NICE, so the next run starts from scratch with
+        the coil currents of the machine description."""
+        await self.stop_nice()
+        self._clear_results()
+        self.coil_currents.reset()
+        pn.state.notifications.info(
+            "NICE reset: the next run starts from scratch with the coil currents of "
+            "the machine description."
+        )
 
     async def run_machine_default(self, event=None):
         """Run NICE inverse on the default shape of the selected machine."""
