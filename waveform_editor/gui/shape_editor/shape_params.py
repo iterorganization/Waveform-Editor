@@ -9,6 +9,7 @@ from waveform_editor.gui.util import (
     FormattedEditableFloatSlider,
 )
 from waveform_editor.settings import NiceSettings, settings
+from waveform_editor.shape_editor.gaps.iter import GAP_POINTS
 
 # A shape to start from for each machine, taken from one of its discharges, as
 # (value, slider range) per parameter
@@ -131,6 +132,27 @@ class PlasmaShapeParams(Viewer):
         default=False, label="Add additional weighted points"
     )
     extra_points_table = param.ClassSelector(class_=WeightedPointsTable)
+    # The strike points NICE is given as iso-flux points, ITER only, starting at the
+    # reference points its gaps 1 and 2 are measured from
+    strike_inner_enabled = param.Boolean(default=False, label="Inner strike point")
+    strike_inner_r = param.Number(
+        default=GAP_POINTS["gap1"][0], step=0.01, label="R [m]"
+    )
+    strike_inner_z = param.Number(
+        default=GAP_POINTS["gap1"][1], step=0.01, label="Z [m]"
+    )
+    strike_outer_enabled = param.Boolean(default=False, label="Outer strike point")
+    strike_outer_r = param.Number(
+        default=GAP_POINTS["gap2"][0], step=0.01, label="R [m]"
+    )
+    strike_outer_z = param.Number(
+        default=GAP_POINTS["gap2"][1], step=0.01, label="Z [m]"
+    )
+    strike_weight = param.Integer(
+        default=10,
+        bounds=(1, WeightedPointsTable.MAX_WEIGHT),
+        label="Strike-point weight",
+    )
 
     def __init__(self, **params):
         super().__init__(**params)
@@ -205,6 +227,50 @@ class PlasmaShapeParams(Viewer):
                 ),
             ),
             margin=0,
+        )
+
+    def strike_points(self):
+        """The (r, z) of the enabled strike points, by the gap measured from their
+        reference point. Only ITER's gaps define them."""
+        if settings.nice.machine_preset != NiceSettings.PRESET_ITER:
+            return {}
+        points = {
+            "gap1": (
+                self.strike_inner_enabled,
+                self.strike_inner_r,
+                self.strike_inner_z,
+            ),
+            "gap2": (
+                self.strike_outer_enabled,
+                self.strike_outer_r,
+                self.strike_outer_z,
+            ),
+        }
+        return {gap: (r, z) for gap, (enabled, r, z) in points.items() if enabled}
+
+    def strike_point_inputs(self):
+        """The inputs of the strike points, which the gaps view has."""
+
+        def row(side):
+            return pn.Row(
+                pn.widgets.Checkbox.from_param(
+                    self.param[f"strike_{side}_enabled"], width=150, align="center"
+                ),
+                pn.widgets.FloatInput.from_param(
+                    self.param[f"strike_{side}_r"], width=90
+                ),
+                pn.widgets.FloatInput.from_param(
+                    self.param[f"strike_{side}_z"], width=90
+                ),
+                margin=0,
+            )
+
+        return _group(
+            "Strike points",
+            row("inner"),
+            row("outer"),
+            pn.widgets.IntInput.from_param(self.param.strike_weight, width=150),
+            visible=settings.nice.param.machine_preset.rx() == NiceSettings.PRESET_ITER,
         )
 
     def second_x_point_input(self):
