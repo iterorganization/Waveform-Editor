@@ -478,9 +478,11 @@ Once a reference shape is set, choose how to edit the target shape before you st
   notification warns you if the closest shape misses a gap.
 * **Edit as free points**: Turns the current target shape, including its weights and
   extra points, into a table of free points with their R, Z and weight, which you can
-  then move, add and delete. **Fit parameterisation to points** goes back to
-  the shape parameterisation, fitted to the weighted points. **Clear points** removes 
-  all points.
+  then move, add and delete. **Keep every n-th point** thins the boundary points
+  copied (the first point and the extra points are always kept); changing it copies
+  the target again, replacing any points edited since. **Fit parameterisation to
+  points** goes back to the shape parameterisation, fitted to the weighted points.
+  **Clear points** removes all points.
   The weight of a point is the number of times it is repeated in the boundary given to
   NICE, so a higher weight pulls NICE more strongly towards it. Points can also be edited
   on the plot, using the **Point Draw Tool** (|point_draw_tool|): click to add a point,

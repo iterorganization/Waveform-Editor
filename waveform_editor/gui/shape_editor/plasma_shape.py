@@ -52,6 +52,9 @@ class PlasmaShape(Viewer):
     shape_params = param.ClassSelector(
         class_=PlasmaShapeParams, default=PlasmaShapeParams()
     )
+    point_stride = param.Integer(
+        default=1, bounds=(1, 50), label="Keep every n-th point"
+    )
     has_shape = param.Boolean(doc="Whether a plasma shape is loaded.")
     shape_updated = param.Event(doc="Triggered whenever the plasma shape changes.")
     redraw = param.Event(doc="Triggered whenever what is drawn of the shape changes.")
@@ -91,6 +94,8 @@ class PlasmaShape(Viewer):
         self.param_r = None
         self.param_z = None
         self.param_weights = None
+        # The target as copied into the points table, to thin it again
+        self._copied_points = None
         self.reference = ReferenceShape(
             on_set=self._take_reference,
             shape_params=self.shape_params,
@@ -139,6 +144,9 @@ class PlasmaShape(Viewer):
                         margin=0,
                     ),
                     margin=(0, 0, 8, 0),
+                ),
+                pn.widgets.IntInput.from_param(
+                    self.param.point_stride, width=INPUT_WIDTH // 2
                 ),
                 self.points_table,
                 visible=edit_by == self.EDIT_POINTS,
@@ -341,11 +349,23 @@ class PlasmaShape(Viewer):
         weights = (
             [1] * len(r) if self.param_weights is None else list(self.param_weights)
         )
+        extra = ([], [], [])
         if self.shape_params.extra_points_enabled:
-            extra_r, extra_z, extra_weights = self.extra_points_table.get_points()
-            r, z, weights = r + extra_r, z + extra_z, weights + extra_weights
-        self.points_table.set_points(r, z, weights)
+            extra = self.extra_points_table.get_points()
+        self._copied_points = (r, z, weights, extra)
+        self._thin_points()
         self.edit_by = self.EDIT_POINTS
+
+    @pn.depends("point_stride", watch=True)
+    def _thin_points(self):
+        """Fill the points table with every n-th boundary point of the copied target,
+        the first one included, and all of its extra points. Thinning again replaces
+        any points edited since."""
+        n = self.point_stride
+        r, z, weights, (extra_r, extra_z, extra_weights) = self._copied_points
+        self.points_table.set_points(
+            r[::n] + extra_r, z[::n] + extra_z, weights[::n] + extra_weights
+        )
 
     def _fit_to_points(self, event=None):
         """Fit the parameterisation to the free points, and show it."""
