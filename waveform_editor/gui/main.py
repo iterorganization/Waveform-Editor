@@ -61,6 +61,15 @@ class WaveformEditorGui(param.Parameterized):
         "Leaving now will discard any changes you made to this waveform."
         "   \n\n**Are you sure you want to continue?**"
     )
+    # Browsers honour window.close() only for script-opened tabs or tabs with a single
+    # history entry, so fall back to a message when the tab is still open.
+    CLOSE_TAB_JS = """
+    window.close();
+    setTimeout(() => {
+        document.body.innerHTML = "<p style='margin: 2em; font-family: sans-serif'>"
+            + "The waveform editor has been closed. You can close this tab.</p>";
+    }, 500);
+    """
 
     def __init__(self):
         """Initialize the Waveform Editor Panel App"""
@@ -109,14 +118,15 @@ class WaveformEditorGui(param.Parameterized):
             button_style="outline",
         )
         self.nav.param.watch(self._on_nav, "value")
-        self.exit_button = pn.widgets.ButtonIcon(
-            icon="power",
+        self.exit_button = pn.widgets.Button(
+            name="Exit",
+            icon="logout",
+            button_type="danger",
             description="Close the application",
-            size="30px",
             margin=(0, 20, 2, 10),
-            stylesheets=[":host, .ti { color: white; }"],
             on_click=self.exit,
         )
+        self.exit_button.jscallback(disabled=self.CLOSE_TAB_JS)
 
         # Set multiselect property of the selector based on the active tab:
         allow_multiselect = self.tabs.param.active.rx() == self.VIEW_WAVEFORMS_TAB
@@ -159,18 +169,16 @@ class WaveformEditorGui(param.Parameterized):
 
     def _shutdown(self):
         """Stop NICE and the Panel server, so the process running the GUI exits."""
-        self.main_column[:] = [
-            pn.pane.Alert(
-                "The waveform editor has been closed. You can close this tab.",
-                alert_type="secondary",
-            )
-        ]
+        self.exit_button.disabled = True  # Runs CLOSE_TAB_JS in the browser
         pn.state.execute(self._stop_servers)
 
     async def _stop_servers(self):
         await self.shape_editor.stop_nice()
-        await asyncio.sleep(0.5)  # Let the alert reach the browser
-        pn.state.kill_all_servers()
+        await asyncio.sleep(0.5)  # Let the change reach the browser first
+        if pn.state._servers:
+            pn.state.kill_all_servers()
+        else:  # `panel serve` registers no server: stop its loop instead
+            asyncio.get_running_loop().stop()
 
     def _confirm_or_update(self, leaving_editor):
         """Show discard-changes confirmation if needed, otherwise update selection.
