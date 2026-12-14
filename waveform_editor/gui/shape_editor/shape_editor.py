@@ -682,6 +682,9 @@ class ShapeEditor(Viewer):
         "nice_settings.md_pf_passive.uri",
         "nice_settings.md_wall.uri",
         "nice_settings.md_iron_core.uri",
+        "nice_settings.machine_preset",  # NICE only reads its XML parameters on start
+        "nice_settings.custom_param_xml",
+        "nice_settings.xml_parameters",
         watch=True,
     )
     async def stop_nice(self, event=None):
