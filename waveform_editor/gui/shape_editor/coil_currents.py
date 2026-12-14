@@ -158,8 +158,22 @@ class CoilCurrents(Viewer):
         self._update_column_visibility()
         self.nice_settings.param.watch(self._update_column_visibility, "is_direct_mode")
 
+        self.supplies = pn.widgets.Tabulator(
+            value=pd.DataFrame(
+                columns=["name", "current", "current-min", "current-max"]
+            ),
+            layout="fit_data_stretch",
+            sizing_mode="stretch_width",
+            show_index=False,
+            sortable=False,
+            selectable=False,
+            visible=self.param.coils.rx.bool(),
+        )
+
         self.panel = pn.Column(
-            card("Coil currents", self.table), margin=(15, 20, 12, 20)
+            card("Coil currents", self.table),
+            card("Supply currents", self.supplies),
+            margin=(15, 20, 12, 20),
         )
 
     def create_ui(self, pf_active):
@@ -230,6 +244,17 @@ class CoilCurrents(Viewer):
         ]
         self.table.value = pd.DataFrame(data)
 
+        if not hasattr(self, "connections"):
+            return
+
+        coil_currents = [coil.current for coil in self.coils]
+        A, B = np.split(self.connections, [-len(self.coils)], 1)
+        supply_currents, res, *_ = np.linalg.lstsq(A, -B @ coil_currents, rcond=1e-2)
+        print("Residual of lstsq:", res)  # TODO display in panel?
+        supplies = self.supplies.value
+        supplies["current"] = supply_currents
+        self.supplies.value = supplies
+
     def _on_cell_edit(self, event):
         coil = self.coils[event.row]
         if event.column == self.FIX_CURRENT:
@@ -283,6 +308,22 @@ class CoilCurrents(Viewer):
         for i, coil in enumerate(pf_active.coil):
             self.coils[i].current = coil.current.data[0]
         self.reference_ip = ip
+
+        self.connections = np.vstack(
+            [circuit.connections.value for circuit in pf_active.circuit]
+        )
+        self.supplies.value = pd.DataFrame(
+            [
+                {
+                    "name": str(supply.name),
+                    "current": 0,
+                    "current-min": supply.current_limit_min.value,
+                    "current-max": supply.current_limit_max.value,
+                }
+                for supply in pf_active.supply
+            ]
+        )
+
         self._update_table()
         self._warn_exceeded()
 
