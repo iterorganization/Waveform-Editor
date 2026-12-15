@@ -5,14 +5,12 @@ from panel.viewable import Viewer
 
 from waveform_editor.gui.shape_editor.points_table import WeightedPointsTable
 from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape
-from waveform_editor.gui.shape_editor.shape_params import (
-    PlasmaShapeParams,
-)
+from waveform_editor.gui.shape_editor.shape_params import PlasmaShapeParams
 from waveform_editor.gui.util import (
     CARD_CSS,
     INPUT_WIDTH,
     FormattedEditableFloatSlider,
-    card,
+    group,
 )
 from waveform_editor.settings import DisplaySettings, NiceSettings, settings
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
@@ -24,8 +22,8 @@ from waveform_editor.shape_editor.plasma_shape_calc import (
     x_points_from_params,
 )
 
-# Pixels high of the view switch and the button beside it, so that they line up
-BUTTON_HEIGHT = 32
+# The switches and buttons of the target shape, as high so that they line up
+BUTTON = dict(button_type="primary", button_style="outline", height=32)
 # Gaps are shown in their unit, converted from metres
 GAP_SCALE = {"m": 1, "cm": 100}
 
@@ -35,12 +33,20 @@ class PlasmaShape(Viewer):
     shape, and is changed with the parameterisation, with gaps, or as free points."""
 
     EDIT_REFERENCE = "Reference shape"
-    EDIT_SLIDERS = "Shape parameterisation"
-    EDIT_GAPS = "Target gaps"
+    EDIT_PARAMS = "Parameterisation"
     EDIT_POINTS = "Free points"
     edit_by = param.Selector(
-        default=EDIT_REFERENCE,
-        objects=[EDIT_REFERENCE, EDIT_SLIDERS, EDIT_GAPS, EDIT_POINTS],
+        default=EDIT_REFERENCE, objects=[EDIT_REFERENCE, EDIT_PARAMS, EDIT_POINTS]
+    )
+    PARAM_SHAPE = "Shape parameters"
+    PARAM_GAPS = "Target gaps"
+    param_by = param.Selector(default=PARAM_SHAPE, objects=[PARAM_SHAPE, PARAM_GAPS])
+    # What the parameterisation is fitted to, and the free points are loaded from
+    FROM_REFERENCE = "Reference shape"
+    FROM_PARAMS = "Parameterisation"
+    FROM_POINTS = "Free points"
+    point_stride = param.Integer(
+        default=1, bounds=(1, 50), label="Keep every n-th point"
     )
     # The free-form shape, and the points added on top of the parameterized one
     points_table = param.ClassSelector(
@@ -96,49 +102,128 @@ class PlasmaShape(Viewer):
             shape_params=self.shape_params,
         )
         self.shape_params.extra_points_table = self.extra_points_table
-        # Whether the parameterisation is still to be fitted to the reference shape
-        self._fit_pending = False
         self.gap_sliders = pn.FlexBox(margin=0)
-        # A double null has other gaps to fit to
-        self.shape_params.param.watch(self._on_second_x_point, "second_x_point")
         edit_by = self.param.edit_by.rx()
+        no_points = self.points_table.param.points.rx().rx.pipe(len) == 0
+        param_by = self.param.param_by.rx()
+        fit_from = pn.widgets.MenuButton(
+            name="Fit from…",
+            items=[self.FROM_REFERENCE, self.FROM_POINTS],
+            **BUTTON,
+            margin=(0, 0, 8, 0),
+        )
+        fit_from.on_click(self._fit_from)
+        load_from = pn.widgets.MenuButton(
+            name="Load…",
+            icon="download",
+            items=[self.FROM_REFERENCE, self.FROM_PARAMS],
+            **BUTTON,
+            margin=(0, 10, 8, 0),
+        )
+        load_from.on_click(
+            lambda event: self._confirm(
+                f"You are about to load the points of the {event.new.lower()}. "
+                "This will discard any changes you made. Are you sure?",
+                "Load",
+                lambda: self._load_points(event.new),
+            )
+        )
+        # Asks before the points in the table are replaced
+        self._on_confirm = None
+        self._confirm_message = pn.pane.Markdown(margin=0)
+        self._stride_input = pn.widgets.IntInput.from_param(
+            self.param.point_stride, width=INPUT_WIDTH // 2
+        )
+        self._confirm_button = pn.widgets.Button(
+            button_type="danger",
+            on_click=lambda event: (self._confirm_modal.hide(), self._on_confirm()),
+        )
+        self._confirm_modal = pn.Modal(
+            pn.Column(
+                self._confirm_message,
+                self._stride_input,
+                pn.Row(
+                    self._confirm_button,
+                    pn.widgets.Button(
+                        name="Cancel",
+                        button_type="primary",
+                        on_click=lambda event: self._confirm_modal.hide(),
+                    ),
+                ),
+            ),
+            open=False,
+            show_close_button=False,
+        )
+        views = list(self.param.edit_by.objects)
+        # Only the headers, as tabs are as high as their highest content
+        tabs = pn.Tabs(
+            *((view, pn.Spacer(height=0)) for view in views), margin=(0, 0, 8, 0)
+        )
+        tabs.param.watch(
+            lambda event: setattr(self, "edit_by", views[event.new]), "active"
+        )
+        self.param.watch(
+            lambda event: setattr(tabs, "active", views.index(event.new)), "edit_by"
+        )
         # The inputs of every view, of which only those of the view are shown, as
         # building them again for each view is slow
         edit_views = pn.Column(
             pn.Column(
-                self.shape_params, visible=edit_by == self.EDIT_SLIDERS, margin=0
-            ),
-            pn.Column(
                 pn.Row(
+                    pn.widgets.RadioButtonGroup.from_param(
+                        self.param.param_by,
+                        name="",
+                        stylesheets=[CARD_CSS],
+                        **BUTTON,
+                        margin=(0, 10, 8, 0),
+                    ),
                     self.shape_params.second_x_point_input(),
-                    pn.widgets.Checkbox.from_param(
-                        self.display_settings.param.show_target_gaps,
-                        name="Show target gaps",
-                    ),
-                    pn.widgets.Checkbox.from_param(
-                        self.display_settings.param.show_result_gaps,
-                        name="Show result gaps",
-                    ),
+                    pn.HSpacer(),
+                    fit_from,
+                    sizing_mode="stretch_width",
                     margin=0,
                 ),
-                self.gap_sliders,
-                visible=edit_by == self.EDIT_GAPS,
+                pn.Column(self.shape_params, visible=param_by == self.PARAM_SHAPE),
+                pn.Column(
+                    group("Gaps", self.gap_sliders),
+                    visible=param_by == self.PARAM_GAPS,
+                    margin=0,
+                ),
+                visible=edit_by == self.EDIT_PARAMS,
                 margin=0,
             ),
             pn.Column(
                 pn.Row(
+                    load_from,
                     pn.widgets.Button(
-                        name="Fit parameterisation to points",
-                        on_click=self._fit_to_points,
-                        margin=(0, 10, 0, 0),
+                        name="Reduce…",
+                        disabled=no_points,
+                        **BUTTON,
+                        icon="filter",
+                        on_click=lambda event: self._confirm(
+                            "This keeps only every n-th point of the table, "
+                            "starting from the first, and removes the points in "
+                            "between. Are you sure?",
+                            "Reduce",
+                            self._reduce_points,
+                            stride=True,
+                        ),
+                        margin=(0, 10, 8, 0),
                     ),
                     pn.widgets.Button(
-                        name="Clear points",
+                        name="Clear",
+                        disabled=no_points,
+                        **BUTTON,
                         icon="trash",
-                        on_click=lambda event: self.points_table.set_points([], [], []),
-                        margin=0,
+                        on_click=lambda event: self._confirm(
+                            "Are you sure that you want to clear all points? This "
+                            "will discard any changes you made.",
+                            "Clear",
+                            lambda: self.points_table.set_points([], [], []),
+                        ),
+                        margin=(0, 0, 8, 0),
                     ),
-                    margin=(0, 0, 8, 0),
+                    margin=0,
                 ),
                 self.points_table,
                 visible=edit_by == self.EDIT_POINTS,
@@ -156,41 +241,14 @@ class PlasmaShape(Viewer):
         )
         self.panel = pn.Column(
             self.reference,
-            card(
-                "Target shape",
-                pn.FlexBox(
-                    pn.widgets.RadioButtonGroup.from_param(
-                        self.param.edit_by,
-                        name="",
-                        # Free points are reached from these, and none is shown active
-                        options=[
-                            self.EDIT_REFERENCE,
-                            self.EDIT_SLIDERS,
-                            self.EDIT_GAPS,
-                        ],
-                        button_type="primary",
-                        button_style="outline",
-                        stylesheets=[CARD_CSS],
-                        width=480,
-                        height=BUTTON_HEIGHT,
-                        margin=(0, 10, 8, 0),
-                    ),
-                    pn.widgets.Button(
-                        name="Edit as free points",
-                        icon="pencil",
-                        button_type="primary",
-                        button_style=(edit_by == self.EDIT_POINTS).rx.where(
-                            "solid", "outline"
-                        ),
-                        stylesheets=[CARD_CSS],
-                        height=BUTTON_HEIGHT,
-                        on_click=self._edit_as_points,
-                        disabled=edit_by == self.EDIT_POINTS,
-                        margin=(0, 0, 8, 0),
-                    ),
-                    margin=0,
-                ),
+            # A card with the tabs as its title
+            pn.Column(
+                tabs,
                 edit_views,
+                css_classes=["property-card"],
+                stylesheets=[CARD_CSS],
+                sizing_mode="stretch_width",
+                margin=(0, 0, 12, 0),
                 # Once a reference shape is set, and out of the way while another one
                 # is chosen
                 visible=pn.bind(
@@ -201,9 +259,12 @@ class PlasmaShape(Viewer):
                     self.reference.param.source,
                 ),
             ),
+            self._confirm_modal,
             margin=(15, 20, 12, 20),
         )
-        self.param.watch(self._on_edit_by, "edit_by")
+        self.param.watch(self._on_view, ["edit_by", "param_by"])
+        # A double null has other gaps to fit to
+        self.shape_params.param.watch(self._on_view, "second_x_point")
         # One event for the plot, so that it can be drawn once for several changes
         self._hold_redraw = False
 
@@ -260,14 +321,12 @@ class PlasmaShape(Viewer):
         return None
 
     def _take_reference(self):
-        """Give NICE the reference shape just set, as it is. The parameterisation is
-        fitted to that of an equilibrium once it is used."""
+        """Give NICE the reference shape just set, as it is, and fit the
+        parameterisation to it."""
         # The plot is drawn once, for all that changes
         self._hold_redraw = True
         try:
-            if not self.reference.of_equilibrium:  # the machine default
-                self.shape_params.apply_machine_shape()
-            self._fit_pending = self.reference.of_equilibrium
+            self._fit_to_reference()
             # Out of the way until the reference is changed again
             self.reference.source = ReferenceShape.SOURCE_NONE
             self._start_editing()
@@ -279,7 +338,6 @@ class PlasmaShape(Viewer):
         """Start without a reference shape, for one to be chosen first."""
         self.shape_params.apply_machine_shape(values=False)
         self.reference.clear()
-        self._fit_pending = False
         self._start_editing()
 
     def _start_editing(self):
@@ -332,32 +390,67 @@ class PlasmaShape(Viewer):
         self.outline_r = self.outline_r + extra_r
         self.outline_z = self.outline_z + extra_z
 
-    def _edit_as_points(self, event=None):
-        """Edit the target shape as it is, with its weights and extra points, as free
-        points."""
-        if self.is_points:  # a second click, before it was disabled
-            return
-        r, z = list(self.param_r), list(self.param_z)
-        weights = (
-            [1] * len(r) if self.param_weights is None else list(self.param_weights)
-        )
-        if self.shape_params.extra_points_enabled:
+    def _fit_to_reference(self):
+        """Fit the parameterisation to the reference shape. The machine default is
+        a parameterized shape already."""
+        ref = self.reference
+        if ref.of_equilibrium:
+            self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
+        else:
+            self.shape_params.apply_machine_shape()
+
+    def _fit_from(self, event):
+        """Fit the parameterisation to the reference shape or the free points."""
+        if event.new == self.FROM_REFERENCE:
+            self._fit_to_reference()
+        else:
+            x_points = (
+                x_points_from_params(self._shape_arguments())
+                if self.shape_params.second_x_point
+                else ()
+            )
+            r, z = self.points_table.get_points()[:2]
+            self._fit_to(r, z, "the free points", x_points)
+        self._on_view()  # the gap sliders start at the new shape
+
+    def _confirm(self, message, action, on_confirm, stride=False):
+        """Ask before the free points are changed.
+
+        Args:
+            message: What is asked.
+            action: The name of the button that confirms it.
+            on_confirm: Called once confirmed.
+            stride: Whether to ask for the n of every n-th point to keep.
+        """
+        self._on_confirm = on_confirm
+        self._confirm_message.object = message
+        self._confirm_button.name = action
+        self._stride_input.visible = stride
+        self._confirm_modal.show()
+
+    def _reduce_points(self):
+        """Keep every n-th free point, the first one included."""
+        r, z, weights = self.points_table.get_points()
+        n = self.point_stride
+        self.points_table.set_points(r[::n], z[::n], weights[::n])
+
+    def _load_points(self, source):
+        """Replace the free points by the boundary points of a shape, with its
+        weights and extra points."""
+        p = self.shape_params
+        if source == self.FROM_REFERENCE:
+            r, z = list(self.reference.r), list(self.reference.z)
+        else:
+            r, z = compute_outline_from_params(**self._shape_arguments())
+        weights = [1] * len(r)
+        if p.weight_enabled:
+            weights = compute_gaussian_weights(
+                r, z, p.weight_position, p.weight_spread, p.weight_height
+            )
+        if p.extra_points_enabled:
             extra_r, extra_z, extra_weights = self.extra_points_table.get_points()
             r, z, weights = r + extra_r, z + extra_z, weights + extra_weights
         self.points_table.set_points(r, z, weights)
-        self.edit_by = self.EDIT_POINTS
-
-    def _fit_to_points(self, event=None):
-        """Fit the parameterisation to the free points, and show it."""
-        x_points = (
-            x_points_from_params(self._shape_arguments())
-            if self.shape_params.second_x_point
-            else ()
-        )
-        r, z = self.points_table.get_points()[:2]
-        if self._fit_to(r, z, "the free points", x_points):
-            self._fit_pending = False  # the free points are newer than the reference
-            self.edit_by = self.EDIT_SLIDERS
 
     def _fit_to(self, r, z, fitted_to, x_points=()):
         """Fit the parameterisation to an outline, warning when it misses it.
@@ -367,13 +460,10 @@ class PlasmaShape(Viewer):
             z: Height coordinates of the outline.
             fitted_to: What the outline is, for the warning.
             x_points: The (r, z) of its x-points, if known.
-
-        Returns:
-            Whether it could be fitted.
         """
         if len(r) < 3:
             pn.state.notifications.error("At least 3 points are needed to fit to")
-            return False
+            return
         p = self.shape_params
         x_points = sorted(x_points, key=lambda point: point[1])  # the lower one first
         fitted, distances = fit_params_to_outline(
@@ -393,29 +483,19 @@ class PlasmaShape(Viewer):
             rx_upper=float(rx_upper),
             zx_upper=float(zx_upper),
         )
-        return True
 
-    def _on_edit_by(self, event):
-        """The parameterisation is fitted to the reference shape of an equilibrium
-        when it is first used."""
-        self.reference.is_target = event.new == self.EDIT_REFERENCE
-        if event.new in (self.EDIT_SLIDERS, self.EDIT_GAPS) and self._fit_pending:
-            self._fit_pending = False
-            ref = self.reference
-            self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
-        if event.new == self.EDIT_GAPS:
-            if self.nice_settings.machine_preset not in MACHINE_GAPS:
-                pn.state.notifications.warning(
-                    "Gaps are only defined for the ITER and WEST presets"
-                )
-                self.edit_by = self.EDIT_SLIDERS
-                return
-            self._create_gap_sliders()
-
-    def _on_second_x_point(self, event):
-        """Make the gap sliders those of a single or double null."""
-        if self.edit_by == self.EDIT_GAPS:
-            self._create_gap_sliders()
+    def _on_view(self, *events):
+        """Start the gap sliders at the gaps of the current shape when shown."""
+        self.reference.is_target = self.is_reference
+        if self.edit_by != self.EDIT_PARAMS or self.param_by != self.PARAM_GAPS:
+            return
+        if self.nice_settings.machine_preset not in MACHINE_GAPS:
+            pn.state.notifications.warning(
+                "Gaps are only defined for the ITER and WEST presets"
+            )
+            self.param_by = self.PARAM_SHAPE
+            return
+        self._create_gap_sliders()
 
     def _shape_gaps(self, gaps, arguments):
         """The gaps of a parameterized shape, in metres by name."""

@@ -63,6 +63,27 @@ def card(title, *children, beside_title=(), **params):
     )
 
 
+def group(title, *children, visible=True, divider=True):
+    """A group of inputs under a divider and a title, without a box around it.
+
+    Args:
+        divider: Whether to show the divider, or a reactive expression of it.
+    """
+    return pn.Column(
+        pn.pane.HTML(
+            "<hr style='margin:4px 0 8px 0;border-color:#dee2e6;'>",
+            sizing_mode="stretch_width",
+            margin=0,
+            visible=divider,
+        ),
+        pn.pane.HTML(f"<b>{title}</b>", sizing_mode="stretch_width", margin=0),
+        pn.FlexBox(*children, margin=0),
+        sizing_mode="stretch_width",
+        margin=0,
+        visible=visible,
+    )
+
+
 def _resolve_width(width, stretch_width, params):
     if stretch_width:
         params.setdefault("sizing_mode", "stretch_width")
