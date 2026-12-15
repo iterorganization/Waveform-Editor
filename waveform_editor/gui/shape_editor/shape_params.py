@@ -7,6 +7,7 @@ from waveform_editor.gui.util import (
     INPUT_WIDTH,
     FixedWidthEditableIntSlider,
     FormattedEditableFloatSlider,
+    group,
 )
 from waveform_editor.settings import NiceSettings, settings
 
@@ -36,21 +37,6 @@ MACHINE_SHAPES = {
         "zx_upper": (0.62, (0, 1.2)),
     },
 }
-
-
-def _group(title, *children, visible=True):
-    """A group of inputs under a divider and a title, without a box around it."""
-    return pn.Column(
-        pn.pane.HTML(
-            f"<hr style='margin:4px 0 8px 0;border-color:#dee2e6;'><b>{title}</b>",
-            sizing_mode="stretch_width",
-            margin=0,
-        ),
-        pn.FlexBox(*children, margin=0),
-        sizing_mode="stretch_width",
-        margin=0,
-        visible=visible,
-    )
 
 
 class PlasmaShapeParams(Viewer):
@@ -178,12 +164,12 @@ class PlasmaShapeParams(Viewer):
         """
         _slider = self._slider
         return pn.Column(
-            _group(
+            group(
                 "Boundary points",
                 _slider("n_desired_bnd_points"),
                 visible=boundary_points,
             ),
-            _group(
+            group(
                 "Emphasized region",
                 _slider("weight_enabled"),
                 pn.FlexBox(
@@ -194,8 +180,9 @@ class PlasmaShapeParams(Viewer):
                     sizing_mode="stretch_width",
                     margin=0,
                 ),
+                divider=boundary_points,
             ),
-            _group(
+            group(
                 "Extra points",
                 _slider("extra_points_enabled"),
                 pn.Row(
@@ -208,7 +195,7 @@ class PlasmaShapeParams(Viewer):
         )
 
     def second_x_point_input(self):
-        """The checkbox of the second x-point, which the gaps view has too."""
+        """The checkbox of the second x-point."""
         return pn.Row(
             pn.widgets.Checkbox.from_param(self.param.second_x_point),
             pn.widgets.TooltipIcon(
@@ -222,30 +209,31 @@ class PlasmaShapeParams(Viewer):
                 align="center",
                 margin=(0, 0, 0, -10),
             ),
-            margin=(0, 0, 5, 0),
+            # Beside the buttons, in line with them
+            align="center",
+            margin=(0, 0, 8, 0),
         )
 
     def __panel__(self):
         _slider = self._slider
         return pn.Column(
-            _group(
+            group(
                 "Size and position",
                 _slider("a"),
                 _slider("center_r"),
                 _slider("center_z"),
             ),
-            _group(
+            group(
                 "Elongation and triangularity",
                 _slider("kappa"),
                 _slider("delta"),
                 # A double null takes its shape from its x-points instead
                 visible=self.param.second_x_point.rx.not_(),
             ),
-            _group(
+            group(
                 "X-point",
                 _slider("rx"),
                 _slider("zx"),
-                self.second_x_point_input(),
                 pn.FlexBox(
                     _slider("rx_upper"),
                     _slider("zx_upper"),
