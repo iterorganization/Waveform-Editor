@@ -3,6 +3,7 @@ import panel as pn
 import param
 from panel.viewable import Viewer
 
+from waveform_editor.gui.selector.confirm_modal import ConfirmModal
 from waveform_editor.gui.shape_editor.points_table import WeightedPointsTable
 from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape
 from waveform_editor.gui.shape_editor.shape_params import PlasmaShapeParams
@@ -23,7 +24,7 @@ from waveform_editor.shape_editor.plasma_shape_calc import (
 )
 
 # The switches and buttons of the target shape, as high so that they line up
-BUTTON = dict(button_type="primary", button_style="outline", height=32)
+BUTTON_STYLE = dict(button_type="primary", button_style="outline", height=32)
 # Gaps are shown in their unit, converted from metres
 GAP_SCALE = {"m": 1, "cm": 100}
 
@@ -46,7 +47,7 @@ class PlasmaShape(Viewer):
     FROM_PARAMS = "Parameterisation"
     FROM_POINTS = "Free points"
     point_stride = param.Integer(
-        default=1, bounds=(1, 50), label="Keep every n-th point"
+        default=2, bounds=(2, 50), doc="Reduce keeps 1 in every this many points."
     )
     # The free-form shape, and the points added on top of the parameterized one
     points_table = param.ClassSelector(
@@ -109,50 +110,38 @@ class PlasmaShape(Viewer):
         fit_from = pn.widgets.MenuButton(
             name="Fit from…",
             items=[self.FROM_REFERENCE, self.FROM_POINTS],
-            **BUTTON,
+            **BUTTON_STYLE,
             margin=(0, 0, 8, 0),
         )
-        fit_from.on_click(self._fit_from)
+        fit_from.on_click(
+            lambda event: self._confirm_modal.show(
+                "Are you sure you want to fit the parameterisation to the "
+                f"{event.new.lower()}? This discards any changes you made to it.",
+                on_confirm=lambda: self._fit_from(event.new),
+            )
+        )
         load_from = pn.widgets.MenuButton(
             name="Load…",
             icon="download",
             items=[self.FROM_REFERENCE, self.FROM_PARAMS],
-            **BUTTON,
+            **BUTTON_STYLE,
             margin=(0, 10, 8, 0),
         )
         load_from.on_click(
-            lambda event: self._confirm(
-                f"You are about to load the points of the {event.new.lower()}. "
-                "This will discard any changes you made. Are you sure?",
-                "Load",
-                lambda: self._load_points(event.new),
+            lambda event: self._confirm_modal.show(
+                f"Are you sure you want to load the points of the "
+                f"{event.new.lower()}? This discards any changes you made.",
+                on_confirm=lambda: self._load_points(event.new),
             )
         )
-        # Asks before the points in the table are replaced
-        self._on_confirm = None
-        self._confirm_message = pn.pane.Markdown(margin=0)
-        self._stride_input = pn.widgets.IntInput.from_param(
-            self.param.point_stride, width=INPUT_WIDTH // 2
-        )
-        self._confirm_button = pn.widgets.Button(
-            button_type="danger",
-            on_click=lambda event: (self._confirm_modal.hide(), self._on_confirm()),
-        )
-        self._confirm_modal = pn.Modal(
-            pn.Column(
-                self._confirm_message,
-                self._stride_input,
-                pn.Row(
-                    self._confirm_button,
-                    pn.widgets.Button(
-                        name="Cancel",
-                        button_type="primary",
-                        on_click=lambda event: self._confirm_modal.hide(),
-                    ),
-                ),
+        self._confirm_modal = ConfirmModal()
+        stride_input = pn.Row(
+            pn.pane.Markdown("Keep 1 in every", align="center"),
+            pn.widgets.IntInput.from_param(
+                self.param.point_stride, name="", description=None, width=70
             ),
-            open=False,
-            show_close_button=False,
+            pn.pane.Markdown("points", align="center"),
+            margin=0,
         )
         views = list(self.param.edit_by.objects)
         # Only the headers, as tabs are as high as their highest content
@@ -174,7 +163,7 @@ class PlasmaShape(Viewer):
                         self.param.param_by,
                         name="",
                         stylesheets=[CARD_CSS],
-                        **BUTTON,
+                        **BUTTON_STYLE,
                         margin=(0, 10, 8, 0),
                     ),
                     self.shape_params.second_x_point_input(),
@@ -198,28 +187,25 @@ class PlasmaShape(Viewer):
                     pn.widgets.Button(
                         name="Reduce…",
                         disabled=no_points,
-                        **BUTTON,
+                        **BUTTON_STYLE,
                         icon="filter",
-                        on_click=lambda event: self._confirm(
-                            "This keeps only every n-th point of the table, "
-                            "starting from the first, and removes the points in "
-                            "between. Are you sure?",
-                            "Reduce",
-                            self._reduce_points,
-                            stride=True,
+                        on_click=lambda event: self._confirm_modal.show(
+                            "Are you sure you want to reduce the free points? Any "
+                            "intermediate points will be lost.",
+                            on_confirm=self._reduce_points,
+                            inputs=[stride_input],
                         ),
                         margin=(0, 10, 8, 0),
                     ),
                     pn.widgets.Button(
                         name="Clear",
                         disabled=no_points,
-                        **BUTTON,
+                        **BUTTON_STYLE,
                         icon="trash",
-                        on_click=lambda event: self._confirm(
-                            "Are you sure that you want to clear all points? This "
-                            "will discard any changes you made.",
-                            "Clear",
-                            lambda: self.points_table.set_points([], [], []),
+                        on_click=lambda event: self._confirm_modal.show(
+                            "Are you sure you want to clear all points? This "
+                            "discards any changes you made.",
+                            on_confirm=lambda: self.points_table.set_points([], [], []),
                         ),
                         margin=(0, 0, 8, 0),
                     ),
@@ -399,9 +385,9 @@ class PlasmaShape(Viewer):
         else:
             self.shape_params.apply_machine_shape()
 
-    def _fit_from(self, event):
+    def _fit_from(self, source):
         """Fit the parameterisation to the reference shape or the free points."""
-        if event.new == self.FROM_REFERENCE:
+        if source == self.FROM_REFERENCE:
             self._fit_to_reference()
         else:
             x_points = (
@@ -412,21 +398,6 @@ class PlasmaShape(Viewer):
             r, z = self.points_table.get_points()[:2]
             self._fit_to(r, z, "the free points", x_points)
         self._on_view()  # the gap sliders start at the new shape
-
-    def _confirm(self, message, action, on_confirm, stride=False):
-        """Ask before the free points are changed.
-
-        Args:
-            message: What is asked.
-            action: The name of the button that confirms it.
-            on_confirm: Called once confirmed.
-            stride: Whether to ask for the n of every n-th point to keep.
-        """
-        self._on_confirm = on_confirm
-        self._confirm_message.object = message
-        self._confirm_button.name = action
-        self._stride_input.visible = stride
-        self._confirm_modal.show()
 
     def _reduce_points(self):
         """Keep every n-th free point, the first one included."""
