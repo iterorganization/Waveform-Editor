@@ -471,8 +471,9 @@ Once a reference shape is set, choose how to edit the target shape before you st
 * **Reference shape**: The target shape is the reference shape itself, as it is.
 * **Parameterisation**: Generates the shape from a set of geometric parameters. When a
   reference shape is set, the parameters are fitted to it. **Fit from…** fits them again
-  to the **Reference shape** or to the **Free points**. A notification warns you when the
-  fit misses by more than 0.5 cm. Switch between two ways to edit the parameters:
+  to the **Reference shape** or to the **Free points**, after asking you to confirm. A
+  notification warns you when the fit misses by more than 0.5 cm. Switch between two
+  ways to edit the parameters:
 
   * **Shape parameters**: The minor radius, the plasma center, the elongation, the
     triangularity and the x-point. Alternatively, you can enable **Second x-point** for
@@ -485,9 +486,9 @@ Once a reference shape is set, choose how to edit the target shape before you st
 * **Free points**: A table of free points with their R, Z and weight, which you can
   move, add and delete. **Load…** replaces the points in the table by those of the
   **Reference shape** or the **Parameterisation**, including their weights and extra
-  points, after asking you to confirm. **Reduce…** keeps only every n-th point
-  of the table, after asking you to confirm. **Clear** removes all points, after asking you to confirm. The points are kept while you switch
-  to the other tabs.
+  points. **Reduce…** keeps 1 in every n points of the table, with n set when you confirm.
+  **Clear** removes all points. Each of these asks you to confirm first. The points
+  are kept while you switch to the other tabs.
   The weight of a point is the number of times it is repeated in the boundary given to
   NICE, so a higher weight pulls NICE more strongly towards it. Points can also be edited
   on the plot, using the **Point Draw Tool** (|point_draw_tool|): click to add a point,
