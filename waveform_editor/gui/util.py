@@ -64,10 +64,10 @@ def card(title, *children, beside_title=(), **params):
 
 
 def group(title, *children, visible=True, divider=True):
-    """A group of inputs under a divider and a title, without a box around it.
+    """A group of inputs under a divider and a title
 
     Args:
-        divider: Whether to show the divider, or a reactive expression of it.
+        divider: Whether to show the divider
     """
     return pn.Column(
         pn.pane.HTML(
