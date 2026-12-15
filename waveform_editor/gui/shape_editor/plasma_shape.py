@@ -109,35 +109,6 @@ class PlasmaShape(Viewer):
         edit_by = self.param.edit_by.rx()
         no_points = self.points_table.param.points.rx().rx.pipe(len) == 0
         param_by = self.param.param_by.rx()
-        fit_from = pn.widgets.MenuButton(
-            name="Fit from…",
-            items=[self.FROM_REFERENCE, self.FROM_POINTS],
-            **BUTTON_STYLE,
-            stylesheets=[MENU_CSS, ".bk-menu { left: auto; right: 0; }"],
-            margin=(0, 0, 8, 0),
-        )
-        fit_from.on_click(
-            lambda event: self._confirm_modal.show(
-                "Are you sure you want to fit the parameterisation to the "
-                f"{event.new.lower()}? This discards any changes you made to it.",
-                on_confirm=lambda: self._fit_from(event.new),
-            )
-        )
-        load_from = pn.widgets.MenuButton(
-            name="Load…",
-            icon="download",
-            items=[self.FROM_REFERENCE, self.FROM_PARAMS],
-            **BUTTON_STYLE,
-            stylesheets=[MENU_CSS],
-            margin=(0, 10, 8, 0),
-        )
-        load_from.on_click(
-            lambda event: self._confirm_modal.show(
-                f"Are you sure you want to load the points of the "
-                f"{event.new.lower()}? This discards any changes you made.",
-                on_confirm=lambda: self._load_points(event.new),
-            )
-        )
         self._confirm_modal = ConfirmModal()
         stride_input = pn.Row(
             pn.pane.Markdown("Keep 1 in every", align="center"),
@@ -172,7 +143,19 @@ class PlasmaShape(Viewer):
                     ),
                     self.shape_params.second_x_point_input(),
                     pn.HSpacer(),
-                    fit_from,
+                    pn.widgets.MenuButton(
+                        name="Fit from…",
+                        items=[self.FROM_REFERENCE, self.FROM_POINTS],
+                        **BUTTON_STYLE,
+                        stylesheets=[MENU_CSS, ".bk-menu { left: auto; right: 0; }"],
+                        margin=(0, 0, 8, 0),
+                        on_click=lambda event: self._confirm_modal.show(
+                            "Are you sure you want to fit the parameterisation to "
+                            f"the {event.new.lower()}? This discards any changes "
+                            "you made to it.",
+                            on_confirm=lambda: self._fit_from(event.new),
+                        ),
+                    ),
                     sizing_mode="stretch_width",
                     margin=0,
                 ),
@@ -187,7 +170,19 @@ class PlasmaShape(Viewer):
             ),
             pn.Column(
                 pn.Row(
-                    load_from,
+                    pn.widgets.MenuButton(
+                        name="Load…",
+                        icon="download",
+                        items=[self.FROM_REFERENCE, self.FROM_PARAMS],
+                        **BUTTON_STYLE,
+                        stylesheets=[MENU_CSS],
+                        margin=(0, 10, 8, 0),
+                        on_click=lambda event: self._confirm_modal.show(
+                            "Are you sure you want to load the points of the "
+                            f"{event.new.lower()}? This discards any changes you made.",
+                            on_confirm=lambda: self._load_points(event.new),
+                        ),
+                    ),
                     pn.widgets.Button(
                         name="Reduce…",
                         description="Keep only 1 in every n free points",
