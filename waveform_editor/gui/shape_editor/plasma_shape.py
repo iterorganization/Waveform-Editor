@@ -23,8 +23,10 @@ from waveform_editor.shape_editor.plasma_shape_calc import (
     x_points_from_params,
 )
 
-# The switches and buttons of the target shape, as high so that they line up
+# The switches and buttons of the target shape
 BUTTON_STYLE = dict(button_type="primary", button_style="outline", height=32)
+# A dropdown menu is as wide as its items
+MENU_CSS = ".bk-menu { width: max-content; min-width: 100%; }"
 # Gaps are shown in their unit, converted from metres
 GAP_SCALE = {"m": 1, "cm": 100}
 
@@ -111,6 +113,7 @@ class PlasmaShape(Viewer):
             name="Fit from…",
             items=[self.FROM_REFERENCE, self.FROM_POINTS],
             **BUTTON_STYLE,
+            stylesheets=[MENU_CSS, ".bk-menu { left: auto; right: 0; }"],
             margin=(0, 0, 8, 0),
         )
         fit_from.on_click(
@@ -125,6 +128,7 @@ class PlasmaShape(Viewer):
             icon="download",
             items=[self.FROM_REFERENCE, self.FROM_PARAMS],
             **BUTTON_STYLE,
+            stylesheets=[MENU_CSS],
             margin=(0, 10, 8, 0),
         )
         load_from.on_click(
@@ -186,6 +190,7 @@ class PlasmaShape(Viewer):
                     load_from,
                     pn.widgets.Button(
                         name="Reduce…",
+                        description="Keep only 1 in every n free points",
                         disabled=no_points,
                         **BUTTON_STYLE,
                         icon="filter",
@@ -199,6 +204,7 @@ class PlasmaShape(Viewer):
                     ),
                     pn.widgets.Button(
                         name="Clear",
+                        description="Remove all free points",
                         disabled=no_points,
                         **BUTTON_STYLE,
                         icon="trash",
