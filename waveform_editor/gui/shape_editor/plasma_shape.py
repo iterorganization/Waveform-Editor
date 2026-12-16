@@ -9,9 +9,10 @@ from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape
 from waveform_editor.gui.shape_editor.shape_params import PlasmaShapeParams
 from waveform_editor.gui.util import (
     CARD_CSS,
-    INPUT_WIDTH,
     FormattedEditableFloatSlider,
     group,
+    side_by_side,
+    slider_row,
 )
 from waveform_editor.settings import DisplaySettings, NiceSettings, settings
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
@@ -40,6 +41,7 @@ TABS_CSS = """
 .bk-header { width: 100%; border-bottom: 1px solid #dee2e6; }
 .bk-tab:not(.bk-active) { border-bottom-color: transparent !important; }
 """
+DIVIDER = "<div style='height:24px;border-left:1px solid #dee2e6'></div>"
 # Gaps are shown in their unit, converted from metres
 GAP_SCALE = {"m": 1, "cm": 100}
 
@@ -114,7 +116,7 @@ class PlasmaShape(Viewer):
             shape_params=self.shape_params,
         )
         self.shape_params.extra_points_table = self.extra_points_table
-        self.gap_sliders = pn.FlexBox(margin=0)
+        self.gap_sliders = pn.Column(sizing_mode="stretch_width", margin=0)
         edit_by = self.param.edit_by.rx()
         no_points = self.points_table.param.points.rx().rx.pipe(len) == 0
         param_by = self.param.param_by.rx()
@@ -145,16 +147,16 @@ class PlasmaShape(Viewer):
         # building them again for each view is slow
         edit_views = pn.Column(
             pn.Column(
-                pn.Row(
+                pn.FlexBox(
                     pn.widgets.RadioButtonGroup.from_param(
                         self.param.param_by,
                         name="",
                         stylesheets=[CARD_CSS],
                         **BUTTON_STYLE,
-                        margin=(0, 10, 8, 0),
+                        margin=0,
                     ),
+                    pn.pane.HTML(DIVIDER, margin=0),
                     self.shape_params.second_x_point_input(),
-                    pn.HSpacer(),
                     pn.widgets.MenuButton(
                         name="Fit from",
                         items=[self.EDIT_REFERENCE, self.EDIT_POINTS],
@@ -165,17 +167,25 @@ class PlasmaShape(Viewer):
                             # Bokeh sets left inline
                             ".bk-Menu { left: auto !important; right: 0; }",
                         ],
-                        margin=(0, 0, 8, 0),
+                        margin=0,
+                        styles={"margin-left": "auto"},  # at the right
                         on_click=self._on_fit_from,
                     ),
+                    align_items="center",
+                    gap="8px 14px",
+                    sizing_mode="stretch_width",
+                    margin=(0, 0, 14, 0),
+                ),
+                pn.Column(
+                    self.shape_params,
+                    visible=param_by == self.PARAM_SHAPE,
                     sizing_mode="stretch_width",
                     margin=0,
                 ),
-                pn.Column(self.shape_params, visible=param_by == self.PARAM_SHAPE),
-                pn.Column(
-                    group("Gaps", self.gap_sliders),
+                side_by_side(
+                    [group("Gaps", self.gap_sliders)],
+                    [self.shape_params.boundary_points()],
                     visible=param_by == self.PARAM_GAPS,
-                    margin=0,
                 ),
                 visible=edit_by == self.EDIT_PARAMS,
                 margin=0,
@@ -227,11 +237,9 @@ class PlasmaShape(Viewer):
                 margin=0,
             ),
             pn.Column(
-                self.shape_params.fine_tuning(
-                    # Only a parameterized boundary has a number of points
-                    boundary_points=edit_by != self.EDIT_REFERENCE
-                ),
+                self.shape_params.fine_tuning(),
                 visible=edit_by != self.EDIT_POINTS,
+                sizing_mode="stretch_width",
                 margin=0,
             ),
             margin=0,
@@ -392,6 +400,7 @@ class PlasmaShape(Viewer):
             self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
         else:
             self.shape_params.apply_machine_shape()
+        self.shape_params.reference_values = self._shape_arguments()
 
     def _on_fit_from(self, event):
         """Fit the parameterisation to the chosen shape, once confirmed."""
@@ -509,31 +518,31 @@ class PlasmaShape(Viewer):
     def _create_gap_sliders(self):
         """A slider for each gap the parameterized shape can be measured on, starting
         at the gap of the current shape."""
-        gaps = MACHINE_GAPS.get(self.nice_settings.machine_preset)
+        gaps = MACHINE_GAPS[self.nice_settings.machine_preset]
         self._gap_sliders = {}
-        if gaps is None:
-            self.gap_sliders.objects = []
-            return
+        rows = []
+        references = self._shape_gaps(gaps, self.shape_params.reference_values)
         for key, value in self._shape_gaps(gaps, self._shape_arguments()).items():
             if value is None:
                 continue
-            symbol, unit, _ = gaps.GAP_METADATA[key]
+            symbol, unit, name = gaps.GAP_METADATA[key]
             start, end = (value - 1, value + 1) if unit == "m" else (-0.1, 1)
             scale = GAP_SCALE[unit]
             slider = FormattedEditableFloatSlider(
-                # Short, as in the metrics table, which names it in full on hover
-                name=f"{symbol} [{unit}]",
                 value=value * scale,
                 start=start * scale,
                 end=end * scale,
                 step=0.005 * scale,
-                width=INPUT_WIDTH,
             )
             slider.param.watch(self._fit_to_gaps, "value")
             # Only once let go, as it may miss on the way
             slider.param.watch(self._warn_missed_gaps, "value_throttled")
             self._gap_sliders[key] = slider
-        self.gap_sliders.objects = list(self._gap_sliders.values())
+            reference = references.get(key)
+            if reference is not None:
+                reference *= scale
+            rows.append(slider_row(slider, name, symbol, unit, reference))
+        self.gap_sliders.objects = rows
 
     def _gap_targets(self, gaps):
         """The gaps of the gap sliders, in metres by name."""

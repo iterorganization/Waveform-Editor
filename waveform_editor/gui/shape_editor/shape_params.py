@@ -4,10 +4,11 @@ from panel.viewable import Viewer
 
 from waveform_editor.gui.shape_editor.points_table import WeightedPointsTable
 from waveform_editor.gui.util import (
-    INPUT_WIDTH,
-    FixedWidthEditableIntSlider,
+    HR,
     FormattedEditableFloatSlider,
     group,
+    side_by_side,
+    slider_row,
 )
 from waveform_editor.settings import NiceSettings, settings
 
@@ -38,6 +39,23 @@ MACHINE_SHAPES = {
     },
 }
 
+# The symbol and unit of each parameter with a slider
+SYMBOLS = {
+    "a": ("a", "m"),
+    "center_r": ("R<sub>0</sub>", "m"),
+    "center_z": ("Z<sub>0</sub>", "m"),
+    "kappa": ("κ", ""),
+    "delta": ("δ", ""),
+    "rx": ("R<sub>x</sub>", "m"),
+    "zx": ("Z<sub>x</sub>", "m"),
+    "rx_upper": ("R<sub>x2</sub>", "m"),
+    "zx_upper": ("Z<sub>x2</sub>", "m"),
+    "n_desired_bnd_points": ("N", ""),
+    "weight_position": ("", "deg"),
+    "weight_spread": ("", "deg"),
+    "weight_height": ("", ""),
+}
+
 
 class PlasmaShapeParams(Viewer):
     """Helper class containing parameters to parameterize the plasma shape."""
@@ -56,10 +74,10 @@ class PlasmaShapeParams(Viewer):
         bounds=(0, None),
         inclusive_bounds=(False, True),
         softbounds=[5, 7],
-        label="Plasma center radius",
+        label="Plasma centre radius",
     )
     center_z = param.Number(
-        default=0.545, step=0.01, softbounds=[0, 1.5], label="Plasma center height"
+        default=0.545, step=0.01, softbounds=[0, 1.5], label="Plasma centre height"
     )
     kappa = param.Number(
         default=1.8,
@@ -87,36 +105,37 @@ class PlasmaShapeParams(Viewer):
     zx = param.Number(
         default=-3.346, step=0.01, softbounds=[-4, -2], label="X-point height"
     )
-    second_x_point = param.Boolean(default=False, label="Second x-point")
+    second_x_point = param.Boolean(default=False, label="Second X-point")
     rx_upper = param.Number(
         default=5.089,
         step=0.01,
         bounds=(0, None),
         inclusive_bounds=(False, True),
         softbounds=[4.5, 6],
-        label="Second x-point radius",
+        label="Second X-point radius",
     )
     zx_upper = param.Number(
-        default=3.346, step=0.01, softbounds=[2, 4], label="Second x-point height"
+        default=3.346, step=0.01, softbounds=[2, 4], label="Second X-point height"
     )
     n_desired_bnd_points = param.Integer(
         default=100,
         bounds=(3, 5000),
         softbounds=[3, 200],
-        label="Number of boundary points",
+        label="Number of points",
     )
     weight_enabled = param.Boolean(default=False, label="Emphasize a region")
-    weight_position = param.Number(
-        default=0, step=1, bounds=[0, 360], label="Position [deg]"
-    )
+    weight_position = param.Number(default=0, step=1, bounds=[0, 360], label="Position")
     weight_spread = param.Number(
-        default=15, step=0.5, softbounds=[1, 90], label="Spread [deg]"
+        default=15, step=0.5, softbounds=[1, 90], label="Spread"
     )
     weight_height = param.Integer(default=10, softbounds=[1, 1000], label="Max weight")
     extra_points_enabled = param.Boolean(
         default=False, label="Add additional weighted points"
     )
     extra_points_table = param.ClassSelector(class_=WeightedPointsTable)
+    reference_values = param.Dict(
+        default={}, doc="The parameters fitted to the reference, marked on the sliders."
+    )
 
     def __init__(self, **params):
         super().__init__(**params)
@@ -145,59 +164,71 @@ class PlasmaShapeParams(Viewer):
         )
 
     def _slider(self, n):
-        """The widget of a parameter. The float sliders are kept, so that their
+        """The slider row of a parameter. The float sliders are kept, so that their
         range can follow the machine."""
-        p = getattr(self.param, n)
-        if isinstance(self.param[n], param.Boolean):
-            return pn.widgets.Checkbox.from_param(p, sizing_mode="stretch_width")
-        if isinstance(self.param[n], param.Integer):
-            return FixedWidthEditableIntSlider.from_param(p, width=INPUT_WIDTH)
-        self._sliders[n] = FormattedEditableFloatSlider.from_param(p, width=INPUT_WIDTH)
-        return self._sliders[n]
+        p = self.param[n]
+        if isinstance(p, param.Integer):
+            slider = pn.widgets.EditableIntSlider.from_param(p)
+        else:
+            slider = self._sliders[n] = FormattedEditableFloatSlider.from_param(p)
+        reference = pn.bind(lambda values: values.get(n), self.param.reference_values)
+        return slider_row(slider, p.label, *SYMBOLS[n], reference)
 
-    def fine_tuning(self, boundary_points):
-        """The inputs that refine the boundary NICE is given.
+    def boundary_points(self):
+        """The number of points of a parameterized boundary."""
+        return group("Boundary points", self._slider("n_desired_bnd_points"))
 
-        Args:
-            boundary_points: Whether to show the number of boundary points, which only
-                a parameterized boundary has, or a reactive expression of it.
-        """
+    def fine_tuning(self):
+        """The inputs that refine the boundary NICE is given."""
         _slider = self._slider
+
+        def section(title, enabled, *children):
+            """A checkbox under a line and a title, with the inputs it shows."""
+            return pn.Column(
+                pn.pane.HTML(
+                    f"{HR}<b>{title}</b>",
+                    sizing_mode="stretch_width",
+                    margin=(8, 0, 0, 0),
+                ),
+                pn.widgets.Checkbox.from_param(enabled, sizing_mode="stretch_width"),
+                pn.Column(
+                    *children,
+                    visible=enabled.rx(),
+                    sizing_mode="stretch_width",
+                    margin=(0, 10),
+                ),
+                sizing_mode="stretch_width",
+                margin=0,
+            )
+
         return pn.Column(
-            group(
-                "Boundary points",
-                _slider("n_desired_bnd_points"),
-                visible=boundary_points,
-            ),
-            group(
+            section(
                 "Emphasized region",
-                _slider("weight_enabled"),
-                pn.FlexBox(
+                self.param.weight_enabled,
+                pn.Column(
                     _slider("weight_position"),
                     _slider("weight_spread"),
                     _slider("weight_height"),
-                    visible=self.param.weight_enabled.rx(),
                     sizing_mode="stretch_width",
+                    max_width=600,  # as the table of extra points
                     margin=0,
                 ),
-                divider=boundary_points,
             ),
-            group(
+            section(
                 "Extra points",
-                _slider("extra_points_enabled"),
-                pn.Row(
-                    self.extra_points_table,
-                    visible=self.param.extra_points_enabled.rx(),
-                    sizing_mode="stretch_width",
-                ),
+                self.param.extra_points_enabled,
+                self.extra_points_table,
             ),
+            sizing_mode="stretch_width",
             margin=0,
         )
 
     def second_x_point_input(self):
         """The checkbox of the second x-point."""
         return pn.Row(
-            pn.widgets.Checkbox.from_param(self.param.second_x_point),
+            pn.widgets.Checkbox.from_param(
+                self.param.second_x_point, align="center", margin=(0, 10, 0, 0)
+            ),
             pn.widgets.TooltipIcon(
                 value=(
                     "NICE inverse mode fits the target LCFS boundary points by "
@@ -207,40 +238,42 @@ class PlasmaShapeParams(Viewer):
                     "1 or no X-points."
                 ),
                 align="center",
-                margin=(0, 0, 0, -10),
+                margin=0,
             ),
-            # Beside the buttons, in line with them
-            align="center",
-            margin=(0, 0, 8, 0),
+            margin=0,
         )
 
     def __panel__(self):
         _slider = self._slider
-        return pn.Column(
-            group(
-                "Size and position",
-                _slider("a"),
-                _slider("center_r"),
-                _slider("center_z"),
-            ),
-            group(
-                "Elongation and triangularity",
-                _slider("kappa"),
-                _slider("delta"),
-                # A double null takes its shape from its x-points instead
-                visible=self.param.second_x_point.rx.not_(),
-            ),
-            group(
-                "X-point",
-                _slider("rx"),
-                _slider("zx"),
-                pn.FlexBox(
-                    _slider("rx_upper"),
-                    _slider("zx_upper"),
-                    visible=self.param.second_x_point.rx(),
-                    sizing_mode="stretch_width",
-                    margin=0,
+        return side_by_side(
+            [
+                group(
+                    "Size and position",
+                    _slider("a"),
+                    _slider("center_r"),
+                    _slider("center_z"),
                 ),
-            ),
-            margin=0,
+                group(
+                    "Elongation and triangularity",
+                    _slider("kappa"),
+                    _slider("delta"),
+                    # A double null takes its shape from its x-points instead
+                    visible=self.param.second_x_point.rx.not_(),
+                ),
+            ],
+            [
+                group(
+                    "X-point",
+                    _slider("rx"),
+                    _slider("zx"),
+                    pn.Column(
+                        _slider("rx_upper"),
+                        _slider("zx_upper"),
+                        visible=self.param.second_x_point.rx(),
+                        sizing_mode="stretch_width",
+                        margin=0,
+                    ),
+                ),
+                self.boundary_points(),
+            ],
         )
