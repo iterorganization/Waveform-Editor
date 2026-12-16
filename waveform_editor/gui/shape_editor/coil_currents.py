@@ -220,7 +220,7 @@ class CoilCurrents(Viewer):
             {
                 self.COIL_NAME: coil.coil_name,
                 self.FIX_CURRENT: coil.fix_current,
-                self.CURRENT: coil.current,
+                self.CURRENT: None if coil.current is None else round(coil.current),
                 self.PREV_CURRENT: coil.previous_current,
                 self.CURRENT_LIMIT: coil.current_limit,
                 self.PENALIZE_ZERO: coil.penalize_to_zero,
