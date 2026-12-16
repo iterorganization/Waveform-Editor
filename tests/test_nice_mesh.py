@@ -35,6 +35,8 @@ def equilibrium():
 def test_has_grid(equilibrium):
     assert has_grid(equilibrium)
     assert not has_grid(imas.IDSFactory(TEST_DD_VERSION).equilibrium())
+    equilibrium.grids_ggd[0].grid[0].space[0].objects_per_dimension[0].object.resize(0)
+    assert not has_grid(equilibrium)
 
 
 def test_mesh(equilibrium):
