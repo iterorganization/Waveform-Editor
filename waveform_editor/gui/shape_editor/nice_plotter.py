@@ -489,7 +489,11 @@ class NicePlotter(Viewer):
         shape = self.plasma_shape
         reference = shape.reference
         if reference.is_choosing:
-            return reference.candidate_outline
+            candidate = reference.candidate
+            if candidate is None:
+                return None
+            r, z, _ = candidate
+            return r, z
         # In the reference shape view, the reference is the target shape itself
         if (
             self.display_settings.show_reference_shape
