@@ -491,6 +491,7 @@ Once a reference shape is set, choose how to edit the target shape before you st
   NICE, so a higher weight pulls NICE more strongly towards it. Points can also be edited
   on the plot, using the **Point Draw Tool** (|point_draw_tool|): click to add a point,
   drag a point to move it, and select a point and press backspace to delete it.
+  A point you click on the plot is highlighted in the table too.
 
 **Fine tuning**
 

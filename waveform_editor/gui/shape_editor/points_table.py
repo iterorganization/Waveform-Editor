@@ -1,8 +1,24 @@
+from pathlib import Path
+
 import pandas as pd
 import panel as pn
 import param
 
 from waveform_editor.shape_editor.plasma_shape_calc import apply_point_weights
+
+TABLE_CSS = (Path(__file__).parent.parent / "styles" / "points_table.css").read_text()
+# The trash icon of Tabler, which the buttons use too
+TRASH_ICON = (
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round"><title>Delete point</title><path d="M4 7h16M10 11v6'
+    "M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"
+    'M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></svg>'
+)
+SORT_ICON = (
+    '<span class="sort"><span class="sort-up">▲</span>'
+    '<span class="sort-down">▼</span></span>'
+)
 
 
 class WeightedPointsTable(param.Parameterized):
@@ -12,25 +28,49 @@ class WeightedPointsTable(param.Parameterized):
     COL_Z = "Z [m]"
     COL_WEIGHT = "weight"
     MAX_WEIGHT = 5000
-    COL_DELETE = "🗑️"
+    COL_NUMBER = "#"
+    COL_DELETE = "delete"
 
     points = param.DataFrame(default=pd.DataFrame(columns=[COL_R, COL_Z, COL_WEIGHT]))
 
     def __init__(self):
         super().__init__()
         initial_df = pd.DataFrame(
-            columns=(self.COL_DELETE, self.COL_R, self.COL_Z, self.COL_WEIGHT)
+            columns=(self.COL_NUMBER, self.COL_R, self.COL_Z, self.COL_WEIGHT)
         )
+        coordinate = {
+            "type": "money",  # a fixed number of decimals, and blank when empty
+            "precision": 3,
+            "thousand": False,
+            "negativeSign": "−",
+        }
         self._tabulator = pn.widgets.Tabulator(
             value=initial_df,
             editors={
-                self.COL_DELETE: None,
+                self.COL_NUMBER: None,
                 self.COL_R: {"type": "number"},
                 self.COL_Z: {"type": "number"},
                 self.COL_WEIGHT: {"type": "number", "step": 1},
             },
-            layout="fit_data_fill",
+            formatters={self.COL_R: coordinate, self.COL_Z: coordinate},
+            titles={self.COL_WEIGHT: "Weight"},
+            buttons={self.COL_DELETE: TRASH_ICON},
+            selectable=False,
+            sortable={self.COL_NUMBER: False},
+            widths={self.COL_NUMBER: 50},
+            row_height=36,
+            configuration={
+                "headerSortElement": SORT_ICON,
+                # The empty row makes them mixed types, which are sorted as text
+                "columns": [
+                    {"field": column, "sorter": "number"}
+                    for column in (self.COL_R, self.COL_Z, self.COL_WEIGHT)
+                ],
+            },
+            stylesheets=[TABLE_CSS],
+            layout="fit_columns",
             sizing_mode="stretch_width",
+            max_width=600,
             # Scrolled within, rather than the panel, when there are many points
             max_height=400,
             show_index=False,
@@ -87,34 +127,27 @@ class WeightedPointsTable(param.Parameterized):
             [int(w) for w in rows[self.COL_WEIGHT]],
         )
 
-    def _update_tabulator(self, event=None):
+    def select(self, indices):
+        """Highlight the rows of points, and scroll to them.
+
+        Args:
+            indices: The positions of the points in those of get_points.
+        """
+        rows = self._valid_rows().index
+        self._tabulator.selection = [int(rows[i]) for i in indices if i < len(rows)]
+
+    def _update_tabulator(self):
         """Update the Tabulator to reflect the current DataFrame."""
-        df = self.points
-        data = []
-        for _, row in df.iterrows():
-            data.append(
-                (
-                    self.COL_DELETE,
-                    row[self.COL_R],
-                    row[self.COL_Z],
-                    row[self.COL_WEIGHT],
-                )
-            )
-
-        # Add empty row if last data row has R and Z values filled
-        if len(df) == 0 or (
-            df.iloc[-1][self.COL_R] != "" and df.iloc[-1][self.COL_Z] != ""
-        ):
-            data.append((self.COL_DELETE, "", "", 1))
-
-        new_df = pd.DataFrame(
-            data, columns=(self.COL_DELETE, self.COL_R, self.COL_Z, self.COL_WEIGHT)
+        points = self.points[[self.COL_R, self.COL_Z, self.COL_WEIGHT]]
+        rows = [(n, *row) for n, row in enumerate(points.itertuples(index=False), 1)]
+        # An empty row to add a point in, once the last one has its R and Z
+        if not rows or "" not in rows[-1][1:3]:
+            rows.append(("", "", "", 1))
+        self._tabulator.value = pd.DataFrame(
+            rows,
+            columns=(self.COL_NUMBER, self.COL_R, self.COL_Z, self.COL_WEIGHT),
+            dtype=object,  # allows mixed types
         )
-        # Convert columns to allow mixed types
-        new_df[self.COL_R] = new_df[self.COL_R].astype(object)
-        new_df[self.COL_Z] = new_df[self.COL_Z].astype(object)
-        new_df[self.COL_WEIGHT] = new_df[self.COL_WEIGHT].astype(object)
-        self._tabulator.value = new_df
 
     def _on_delete_click(self, event):
         if event.column == self.COL_DELETE:
