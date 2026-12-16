@@ -138,8 +138,7 @@ class WaveformStore:
         """
         created = []
         for group, name, value, _ in quantities:
-            # Scientific notation, without the exponent when it is 0
-            value = f"{value:.3e}".removesuffix("e+00")
+            value = f"{value:.4g}"  # 4 significant digits, scientific when long
             if name in self.config.waveform_map:
                 self._store_in_waveform(name, value, time)
             else:
