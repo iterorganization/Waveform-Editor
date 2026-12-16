@@ -117,13 +117,16 @@ class ShapeEditor(Viewer):
 
         # UI Configuration
         self._cannot_run = pn.rx(self._missing_inputs).rx.bool()
-        button_start = pn.widgets.Button(
-            name="Run",
-            button_type="primary",
-            icon="player-play",
-            on_click=self.submit,
+        button_start = pn.ui.SplitButton(
+            label="Run",
+            items=[{"label": "Run from scratch", "icon": "restart_alt"}],
+            description="Run NICE from the last converged result. Use "
+            "the dropdown to run from scratch instead.",
+            color="primary",
+            icon="play_arrow",
             disabled=self._cannot_run | self.param.auto_run.rx(),
             margin=(10, 0, 2, 0),
+            on_click=self._on_run_click,
         )
         # What is missing is shown on hover
         cannot_run_hint = pn.pane.HTML(
@@ -142,10 +145,10 @@ class ShapeEditor(Viewer):
         auto_run_switch = pn.widgets.Switch.from_param(
             self.param.auto_run, name="", margin=(20, 15, 2, 10)
         )
-        button_stop = pn.widgets.Button(
-            name="Stop",
-            button_type="danger",
-            icon="player-stop",
+        button_stop = pn.ui.Button(
+            label="Stop",
+            color="error",
+            icon="stop",
             on_click=self.stop_nice,
             disabled=self.communicator.param.any_running.rx.not_(),
             margin=(10, 10, 2, 0),
@@ -523,9 +526,14 @@ class ShapeEditor(Viewer):
             parameter.text = str(value)
         return True
 
-    async def submit(self, event=None):
+    async def submit(self, from_scratch=False):
         """Run NICE once, while auto run is off."""
-        await self._run_nice(auto=False)
+        await self._run_nice(auto=False, from_scratch=from_scratch)
+
+    async def _on_run_click(self, value):
+        """Run NICE when the Run or Run from scratch button is clicked."""
+        # The "Run" button provides its label, the from-scratch button provides a dict
+        await self.submit(from_scratch=isinstance(value, dict))
 
     async def _auto_submit(self, event=None):
         """Run NICE on a change of its inputs, while auto run is on. Changes made
@@ -550,12 +558,13 @@ class ShapeEditor(Viewer):
         finally:
             self._submitting = False
 
-    async def _run_nice(self, auto):
+    async def _run_nice(self, auto, from_scratch=False):
         """Submit a new equilibrium reconstruction job to NICE, passing the machine
         description IDSs and an input equilibrium IDS.
 
         Args:
             auto: Whether the run is an auto run.
+            from_scratch: Whether to start the NICE run from scratch
         """
 
         if not self._has_valid_boundary():
@@ -570,6 +579,8 @@ class ShapeEditor(Viewer):
             xml_params, "algoMode", 11 if self.nice_settings.is_direct_mode else 31
         )
         start = self.communicator.start_mode(self.nice_settings.is_direct_mode)
+        if from_scratch:
+            start = Start.SCRATCH
         start_from_scratch = int(start is Start.SCRATCH)
         # Only let NICE output a GGD grid when starting from scratch, to avoid
         # (de)serialization overhead

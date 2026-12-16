@@ -299,8 +299,11 @@ it: hover over it to see what is missing. The live output of NICE is shown in th
 Starting from the previous equilibrium
 """"""""""""""""""""""""""""""""""""""
 
-After a converged run, NICE starts the next run from its equilibrium instead of from
-scratch where it can, which improves the convergence of NICE.
+After a converged run, NICE starts the next run from its previous equilibrium to
+improve convergence in many cases. However, sometimes the previous equilibrium is
+in a bad state (too far from the desired output of the new run), which may cause NICE 
+to not converge at all. In this case, you can choose **Run from scratch** from the 
+dropdown next to the **Run** button to let NICE solve from scratch in this case.
 
 Run history
 """""""""""
