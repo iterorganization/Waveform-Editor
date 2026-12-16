@@ -1,0 +1,41 @@
+/* Slider and number input of a slider row */
+.noUi-base::after {
+    content: "";
+    position: absolute;
+    left: var(--reference, 0);
+    top: 100%;
+    width: 2px;
+    height: 10px;
+    margin-left: -1px;
+    background: var(--panel-primary-color);
+    opacity: var(--reference-opacity, 0);
+    pointer-events: none;
+}
+
+input.bk-input {
+    height: 32px;
+    min-height: 0;
+    padding: 0 26px 0 8px;
+    text-align: right;
+    background: var(--panel-background-color);
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+}
+
+/* Small arrows at the right of the number */
+.bk-input-group > .bk-spin-wrapper > .bk-spin-btn {
+    width: 22px;
+}
+
+.bk-input-group > .bk-spin-wrapper > .bk-spin-btn::before {
+    border-left-width: 4px;
+    border-right-width: 4px;
+}
+
+.bk-input-group > .bk-spin-wrapper > .bk-spin-btn.bk-spin-btn-up {
+    top: 3px;
+}
+
+.bk-input-group > .bk-spin-wrapper > .bk-spin-btn.bk-spin-btn-down {
+    bottom: 3px;
+}
