@@ -25,8 +25,21 @@ from waveform_editor.shape_editor.plasma_shape_calc import (
 
 # The switches and buttons of the target shape
 BUTTON_STYLE = dict(button_type="primary", button_style="outline", height=32)
+# The icon of a button is centered on its text
+ICON_CSS = ".bk-btn { display: inline-flex; align-items: center; }"
 # A dropdown menu is as wide as its items
-MENU_CSS = ".bk-menu { width: max-content; min-width: 100%; }"
+MENU_CSS = """
+.bk-Menu { width: max-content; min-width: 100%; white-space: nowrap; }
+.bk-caret.bk-down {
+    width: 7px; height: 7px; margin: 0 2px 4px 8px; transform: rotate(45deg);
+    border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+}
+"""
+# The tabs are on a line as wide as the card
+TABS_CSS = """
+.bk-header { width: 100%; border-bottom: 1px solid #dee2e6; }
+.bk-tab:not(.bk-active) { border-bottom-color: transparent !important; }
+"""
 # Gaps are shown in their unit, converted from metres
 GAP_SCALE = {"m": 1, "cm": 100}
 
@@ -44,10 +57,6 @@ class PlasmaShape(Viewer):
     PARAM_SHAPE = "Shape parameters"
     PARAM_GAPS = "Target gaps"
     param_by = param.Selector(default=PARAM_SHAPE, objects=[PARAM_SHAPE, PARAM_GAPS])
-    # What the parameterisation is fitted to, and the free points are loaded from
-    FROM_REFERENCE = "Reference shape"
-    FROM_PARAMS = "Parameterisation"
-    FROM_POINTS = "Free points"
     point_stride = param.Integer(
         default=2, bounds=(2, 50), doc="Reduce keeps 1 in every this many points."
     )
@@ -121,7 +130,10 @@ class PlasmaShape(Viewer):
         views = list(self.param.edit_by.objects)
         # Only the headers, as tabs are as high as their highest content
         tabs = pn.Tabs(
-            *((view, pn.Spacer(height=0)) for view in views), margin=(0, 0, 8, 0)
+            *((view, pn.Spacer(height=0)) for view in views),
+            stylesheets=[TABS_CSS],
+            sizing_mode="stretch_width",
+            margin=(0, 0, 14, 0),
         )
         tabs.param.watch(
             lambda event: setattr(self, "edit_by", views[event.new]), "active"
@@ -144,17 +156,17 @@ class PlasmaShape(Viewer):
                     self.shape_params.second_x_point_input(),
                     pn.HSpacer(),
                     pn.widgets.MenuButton(
-                        name="Fit from…",
-                        items=[self.FROM_REFERENCE, self.FROM_POINTS],
+                        name="Fit from",
+                        items=[self.EDIT_REFERENCE, self.EDIT_POINTS],
                         **BUTTON_STYLE,
-                        stylesheets=[MENU_CSS, ".bk-menu { left: auto; right: 0; }"],
+                        stylesheets=[
+                            ICON_CSS,
+                            MENU_CSS,
+                            # Bokeh sets left inline
+                            ".bk-Menu { left: auto !important; right: 0; }",
+                        ],
                         margin=(0, 0, 8, 0),
-                        on_click=lambda event: self._confirm_modal.show(
-                            "Are you sure you want to fit the parameterisation to "
-                            f"the {event.new.lower()}? This discards any changes "
-                            "you made to it.",
-                            on_confirm=lambda: self._fit_from(event.new),
-                        ),
+                        on_click=self._on_fit_from,
                     ),
                     sizing_mode="stretch_width",
                     margin=0,
@@ -171,24 +183,21 @@ class PlasmaShape(Viewer):
             pn.Column(
                 pn.Row(
                     pn.widgets.MenuButton(
-                        name="Load…",
+                        name="Load",
                         icon="download",
-                        items=[self.FROM_REFERENCE, self.FROM_PARAMS],
+                        items=[self.EDIT_REFERENCE, self.EDIT_PARAMS],
                         **BUTTON_STYLE,
-                        stylesheets=[MENU_CSS],
+                        stylesheets=[ICON_CSS, MENU_CSS],
                         margin=(0, 10, 8, 0),
-                        on_click=lambda event: self._confirm_modal.show(
-                            "Are you sure you want to load the points of the "
-                            f"{event.new.lower()}? This discards any changes you made.",
-                            on_confirm=lambda: self._load_points(event.new),
-                        ),
+                        on_click=self._on_load,
                     ),
                     pn.widgets.Button(
-                        name="Reduce…",
+                        name="Reduce",
                         description="Keep only 1 in every n free points",
                         disabled=no_points,
                         **BUTTON_STYLE,
                         icon="filter",
+                        stylesheets=[ICON_CSS],
                         on_click=lambda event: self._confirm_modal.show(
                             "Are you sure you want to reduce the free points? Any "
                             "intermediate points will be lost.",
@@ -201,8 +210,9 @@ class PlasmaShape(Viewer):
                         name="Clear",
                         description="Remove all free points",
                         disabled=no_points,
-                        **BUTTON_STYLE,
+                        **(BUTTON_STYLE | {"button_type": "danger"}),
                         icon="trash",
+                        stylesheets=[ICON_CSS],
                         on_click=lambda event: self._confirm_modal.show(
                             "Are you sure you want to clear all points? This "
                             "discards any changes you made.",
@@ -386,9 +396,34 @@ class PlasmaShape(Viewer):
         else:
             self.shape_params.apply_machine_shape()
 
+    def _on_fit_from(self, event):
+        """Fit the parameterisation to the chosen shape, once confirmed."""
+        source = event.new
+        if source == self.EDIT_POINTS and len(self.points_table.get_points()[0]) < 3:
+            pn.state.notifications.error("At least 3 points are needed to fit to")
+            return
+        self._confirm_modal.show(
+            f"Are you sure you want to fit the parameterisation to the "
+            f"{source.lower()}? This discards any changes you made to it.",
+            on_confirm=lambda: self._fit_from(source),
+        )
+
+    def _on_load(self, event):
+        """Load the free points from the chosen shape, once confirmed if there are
+        points to lose."""
+        source = event.new
+        if self.points_table.points.empty:
+            self._load_points(source)
+            return
+        self._confirm_modal.show(
+            f"Are you sure you want to load the points of the {source.lower()}? "
+            "This discards any changes you made.",
+            on_confirm=lambda: self._load_points(source),
+        )
+
     def _fit_from(self, source):
         """Fit the parameterisation to the reference shape or the free points."""
-        if source == self.FROM_REFERENCE:
+        if source == self.EDIT_REFERENCE:
             self._fit_to_reference()
         else:
             x_points = (
@@ -410,7 +445,7 @@ class PlasmaShape(Viewer):
         """Replace the free points by the boundary points of a shape, with its
         weights and extra points."""
         p = self.shape_params
-        if source == self.FROM_REFERENCE:
+        if source == self.EDIT_REFERENCE:
             r, z = list(self.reference.r), list(self.reference.z)
         else:
             r, z = compute_outline_from_params(**self._shape_arguments())
@@ -433,9 +468,6 @@ class PlasmaShape(Viewer):
             fitted_to: What the outline is, for the warning.
             x_points: The (r, z) of its x-points, if known.
         """
-        if len(r) < 3:
-            pn.state.notifications.error("At least 3 points are needed to fit to")
-            return
         p = self.shape_params
         x_points = sorted(x_points, key=lambda point: point[1])  # the lower one first
         fitted, distances = fit_params_to_outline(
