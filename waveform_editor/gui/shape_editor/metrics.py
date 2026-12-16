@@ -43,7 +43,7 @@ class Metrics(Viewer):
         self._result = self._result_target = {}
         self._table = pn.widgets.Tabulator(
             disabled=True,
-            show_index=False,
+            titles={"index": ""},  # Panel 1.11 fails to load with empty columns
             margin=0,
             sortable=False,
             selectable=False,
@@ -78,7 +78,7 @@ class Metrics(Viewer):
         )
         if self.nice_settings.is_direct_mode:  # which has no target shape
             table = table.loc[["Result"]]
-        value = table.rename(columns=titles).rename_axis("").reset_index()
+        value = table.rename(columns=titles)
         # Only the values change while the shape is edited, which is quicker to send
         if self._table.value is not None and list(self._table.value) == list(value):
             self._table.value = value
