@@ -197,15 +197,14 @@ class NiceIntegration(param.Parameterized):
         self._poll_task = None
         self._last_result = None
 
-    def start_mode(self, is_direct_mode, from_scratch=False):
+    def start_mode(self, is_direct_mode):
         """What the next run starts from. A converged result NICE still holds is
         reused from memory, any other is sent to NICE, but only in direct mode.
 
         Args:
             is_direct_mode: Whether the next run is in direct mode.
-            from_scratch: Whether to start from scratch regardless.
         """
-        if from_scratch or not self.converged:
+        if not self.converged:
             return Start.SCRATCH
         if self.running and not self.closing and self.equilibrium is self._last_result:
             return Start.MEMORY
