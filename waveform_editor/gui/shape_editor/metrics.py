@@ -50,7 +50,11 @@ class Metrics(Viewer):
             layout="fit_data_table",
             text_align="right",
             sizing_mode="stretch_width",
-            stylesheets=[".tabulator-tableholder { overflow-y: hidden !important; }"],
+            stylesheets=[
+                ".tabulator-tableholder { overflow-y: hidden !important; }",
+                # As wide as its columns, and scrolled when they do not fit
+                ".tabulator { width: max-content !important; max-width: 100%; }",
+            ],
         )
         self._update_table()
 
