@@ -462,28 +462,34 @@ Choose where the reference shape comes from, and press **Set reference shape**:
 * **NICE result**: The boundary outline of the last converged run.
 
 Once set, the reference shape is drawn dashed in grey on the plot while you edit the 
-target shape, which you can turn off with **Show reference shape**. 
+target shape, which you can turn off with **Show reference shape**. The reference shape
+card then closes. Click its title to open it and set another reference shape, or to close
+it again without changing anything.
 
 **Target shape**
 
 Once a reference shape is set, choose how to edit the target shape before you start a NICE run:
 
 * **Reference shape**: The target shape is the reference shape itself, as it is.
-* **Shape parameterisation**: Generates the shape from a set of geometric parameters:
-  the minor radius, the plasma center, the elongation, the triangularity and the
-  x-point. Alternatively, you can enable **Second x-point** for a double null shape with 
-  an upper x-point as well. When you first switch to it or to **Target gaps**, the
-  parameters are fitted to the reference shape of an equilibrium. A notification warns
-  you when the fit misses the reference shape by more than 0.5 cm.
-* **Target gaps**: Only for the ITER and WEST presets. Edits the shape through
-  sliders for its :ref:`gaps <shape_metrics>`, which start at the gaps of the
-  current shape. Moving a slider fits the shape parameters to match the set gaps, and a
-  notification warns you if the closest shape misses a gap.
-* **Edit as free points**: Turns the current target shape, including its weights and
-  extra points, into a table of free points with their R, Z and weight, which you can
-  then move, add and delete. **Fit parameterisation to points** goes back to
-  the shape parameterisation, fitted to the weighted points. **Clear points** removes 
-  all points.
+* **Parameterisation**: Generates the shape from a set of geometric parameters. When a
+  reference shape is set, the parameters are fitted to it. **Fit from** fits them again
+  to the **Reference shape** or to the **Free points**, after asking you to confirm. A
+  notification warns you when the fit misses by more than 0.5 cm. Switch between two
+  ways to edit the parameters:
+
+  * **Shape parameters**: The minor radius, the plasma center, the elongation, the
+    triangularity and the x-point. Alternatively, you can enable **Second x-point** for
+    a double null shape with an upper x-point as well.
+  * **Target gaps**: Only for the ITER and WEST presets. Edits the shape through
+    sliders for its :ref:`gaps <shape_metrics>`, which start at the gaps of the
+    current shape. Moving a slider fits the shape parameters to match the set gaps, and
+    a notification warns you if the closest shape misses a gap.
+
+* **Free points**: A table of free points with their R, Z and weight, which you can
+  move, add and delete. **Load** replaces the points in the table by those of the
+  **Reference shape** or the **Parameterisation**, including their weights and extra
+  points. **Reduce** keeps 1 in every n points of the table, with n set when you confirm.
+  **Clear** removes all points.
   The weight of a point is the number of times it is repeated in the boundary given to
   NICE, so a higher weight pulls NICE more strongly towards it. Points can also be edited
   on the plot, using the **Point Draw Tool** (|point_draw_tool|): click to add a point,

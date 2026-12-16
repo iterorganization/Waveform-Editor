@@ -29,6 +29,8 @@ def set_xml_parameter(xml_params, name, value):
 # Pixels wide of a slider or number input, which are put side by side where there is
 # room for them
 INPUT_WIDTH = 320
+# The line under or above a title
+HR = "<hr style='margin:4px 0 8px 0;border-color:#dee2e6;'>"
 
 
 def card(title, *children, beside_title=(), **params):
@@ -52,7 +54,7 @@ def card(title, *children, beside_title=(), **params):
             margin=0,
         ),
         pn.pane.HTML(
-            "<hr style='margin:4px 0 8px 0;border-color:#dee2e6;'>",
+            HR,
             sizing_mode="stretch_width",
             margin=0,
         ),
@@ -60,6 +62,27 @@ def card(title, *children, beside_title=(), **params):
         css_classes=["property-card", *params.pop("css_classes", [])],
         stylesheets=[CARD_CSS],
         **params,
+    )
+
+
+def group(title, *children, visible=True, divider=True):
+    """A group of inputs under a divider and a title
+
+    Args:
+        divider: Whether to show the divider
+    """
+    return pn.Column(
+        pn.pane.HTML(
+            HR,
+            sizing_mode="stretch_width",
+            margin=0,
+            visible=divider,
+        ),
+        pn.pane.HTML(f"<b>{title}</b>", sizing_mode="stretch_width", margin=0),
+        pn.FlexBox(*children, margin=0),
+        sizing_mode="stretch_width",
+        margin=0,
+        visible=visible,
     )
 
 
