@@ -10,6 +10,7 @@ from panel.viewable import Viewer
 
 STYLES = [(Path(__file__).parent / "styles" / "styles.css").read_text()]
 CARD_CSS = (Path(__file__).parent / "styles" / "property_card.css").read_text()
+SLIDER_CSS = (Path(__file__).parent / "styles" / "slider_row.css").read_text()
 
 
 def set_xml_parameter(xml_params, name, value):
@@ -65,44 +66,82 @@ def card(title, *children, beside_title=(), **params):
     )
 
 
-def group(title, *children, visible=True, divider=True):
-    """A group of inputs under a divider and a title
-
-    Args:
-        divider: Whether to show the divider
-    """
+def group(title, *children, visible=True):
+    """A shaded box with a title, holding inputs that belong together."""
     return pn.Column(
-        pn.pane.HTML(
-            HR,
-            sizing_mode="stretch_width",
-            margin=0,
-            visible=divider,
-        ),
-        pn.pane.HTML(f"<b>{title}</b>", sizing_mode="stretch_width", margin=0),
-        pn.FlexBox(*children, margin=0),
+        pn.pane.HTML(f"<b>{title}</b>", margin=(0, 0, 6, 0)),
+        *children,
+        css_classes=["input-group"],
+        stylesheets=[CARD_CSS],
         sizing_mode="stretch_width",
         margin=0,
         visible=visible,
     )
 
 
-def _resolve_width(width, stretch_width, params):
-    if stretch_width:
-        params.setdefault("sizing_mode", "stretch_width")
-        return None
-    return width
+def side_by_side(*columns, **params):
+    """Columns of groups next to each other, or below each other when narrow."""
+    return pn.FlexBox(
+        *(
+            pn.Column(
+                *column,
+                styles={"flex": "1 1 400px", "min-width": "0", "gap": "12px"},
+                margin=0,
+            )
+            for column in columns
+        ),
+        gap="12px",
+        sizing_mode="stretch_width",
+        margin=0,
+        **params,
+    )
+
+
+def slider_row(slider, label, symbol, unit, reference):
+    """An editable slider on one line: its label, slider, number input and unit.
+
+    Args:
+        slider: The editable slider, of which the parts are laid out.
+        label: What it sets.
+        symbol: HTML of the symbol of what it sets.
+        unit: The unit of the value.
+        reference: The value to mark on the slider, or a reactive expression of it.
+            None for no mark.
+    """
+
+    def mark(reference, start, end):
+        if reference is None or not start <= reference <= end:
+            return {}
+        position = 100 * (reference - start) / (end - start)
+        return {"--reference": f"{position:.2f}%", "--reference-opacity": "1"}
+
+    track, number = slider._slider, slider._value_edit
+    track.param.update(
+        styles=pn.bind(mark, reference, track.param.start, track.param.end),
+        stylesheets=[SLIDER_CSS],
+        align="center",
+        margin=(0, 10, 0, 6),
+    )
+    number.param.update(
+        css_classes=[],
+        stylesheets=[SLIDER_CSS],
+        sizing_mode=None,
+        width=84,
+        align="center",
+    )
+    return pn.Row(
+        pn.pane.HTML(f"{label} <i>{symbol}</i>", width=155, align="center", margin=0),
+        track,
+        number,
+        pn.pane.HTML(unit, width=24, align="center", margin=(0, 0, 0, 8)),
+        sizing_mode="stretch_width",
+        margin=(0, 0, 8, 0),
+    )
 
 
 class FormattedEditableFloatSlider(pn.widgets.EditableFloatSlider):
-    def __init__(self, format="1[.]000", width=450, stretch_width=False, **params):
-        width = _resolve_width(width, stretch_width, params)
-        super().__init__(format=format, width=width, **params)
-
-
-class FixedWidthEditableIntSlider(pn.widgets.EditableIntSlider):
-    def __init__(self, width=450, stretch_width=False, **params):
-        width = _resolve_width(width, stretch_width, params)
-        super().__init__(width=width, **params)
+    def __init__(self, format="1[.]000", **params):
+        super().__init__(format=format, **params)
 
 
 class EquilibriumInput(Viewer):
