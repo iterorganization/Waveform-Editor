@@ -45,6 +45,7 @@ pn.extension(
 # Without this, a stretching child silently widens its parent, which stretches the
 # shape editor's plot
 pn.config.respect_explicit_sizing = True
+pn.config.design = pn.theme.Native
 
 
 class WaveformEditorGui(param.Parameterized):
