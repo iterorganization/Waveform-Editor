@@ -259,9 +259,6 @@ class PlasmaShape(Viewer):
             self._confirm_modal,
             margin=(15, 20, 12, 20),
         )
-        self.param.watch(self._on_view, ["edit_by", "param_by"])
-        # A double null has other gaps to fit to
-        self.shape_params.param.watch(self._on_view, "second_x_point")
         # One event for the plot, so that it can be drawn once for several changes
         self._hold_redraw = False
 
@@ -488,7 +485,9 @@ class PlasmaShape(Viewer):
             zx_upper=float(zx_upper),
         )
 
-    def _on_view(self, *events):
+    # A double null has other gaps to fit to
+    @pn.depends("edit_by", "param_by", "shape_params.second_x_point", watch=True)
+    def _on_view(self):
         """Start the gap sliders at the gaps of the current shape when shown."""
         self.reference.is_target = self.is_reference
         if self.edit_by != self.EDIT_PARAMS or self.param_by != self.PARAM_GAPS:

@@ -486,8 +486,7 @@ Once a reference shape is set, choose how to edit the target shape before you st
   move, add and delete. **Load** replaces the points in the table by those of the
   **Reference shape** or the **Parameterisation**, including their weights and extra
   points. **Reduce** keeps 1 in every n points of the table, with n set when you confirm.
-  **Clear** removes all points. Each of these asks you to confirm before points are
-  lost. The points are kept while you switch to the other tabs.
+  **Clear** removes all points.
   The weight of a point is the number of times it is repeated in the boundary given to
   NICE, so a higher weight pulls NICE more strongly towards it. Points can also be edited
   on the plot, using the **Point Draw Tool** (|point_draw_tool|): click to add a point,
