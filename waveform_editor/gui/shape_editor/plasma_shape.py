@@ -35,11 +35,6 @@ MENU_CSS = """
     border: solid currentColor; border-width: 0 1.5px 1.5px 0;
 }
 """
-# The tabs are on a line as wide as the card
-TABS_CSS = """
-.bk-header { width: 100%; border-bottom: 1px solid #dee2e6; }
-.bk-tab:not(.bk-active) { border-bottom-color: transparent !important; }
-"""
 # Gaps are shown in their unit, converted from metres
 GAP_SCALE = {"m": 1, "cm": 100}
 
@@ -127,19 +122,12 @@ class PlasmaShape(Viewer):
             pn.pane.Markdown("points", align="center"),
             margin=0,
         )
-        views = list(self.param.edit_by.objects)
-        # Only the headers, as tabs are as high as their highest content
-        tabs = pn.Tabs(
-            *((view, pn.Spacer(height=0)) for view in views),
-            stylesheets=[TABS_CSS],
-            sizing_mode="stretch_width",
+        edit_by_input = pn.widgets.RadioButtonGroup.from_param(
+            self.param.edit_by,
+            name="",
+            stylesheets=[CARD_CSS],
+            **BUTTON_STYLE,
             margin=(0, 0, 14, 0),
-        )
-        tabs.param.watch(
-            lambda event: setattr(self, "edit_by", views[event.new]), "active"
-        )
-        self.param.watch(
-            lambda event: setattr(tabs, "active", views.index(event.new)), "edit_by"
         )
         # The inputs of every view, of which only those of the view are shown, as
         # building them again for each view is slow
@@ -238,9 +226,9 @@ class PlasmaShape(Viewer):
         )
         self.panel = pn.Column(
             self.reference,
-            # A card with the tabs as its title
+            # A card with the edit_by choice as its title
             pn.Column(
-                tabs,
+                edit_by_input,
                 edit_views,
                 css_classes=["property-card"],
                 stylesheets=[CARD_CSS],
@@ -261,10 +249,19 @@ class PlasmaShape(Viewer):
         )
         # One event for the plot, so that it can be drawn once for several changes
         self._hold_redraw = False
+        self._redraw_scheduled = False
+
+        def trigger_redraw():
+            self._redraw_scheduled = False
+            self.param.trigger("redraw")
 
         def redraw(*events):
-            if not self._hold_redraw:
-                self.param.trigger("redraw")
+            if self._hold_redraw or self._redraw_scheduled:
+                return
+            # After this event, so that the inputs of a view show before the slow
+            # plot, and once for all changes of the event
+            self._redraw_scheduled = True
+            pn.state.execute(trigger_redraw, schedule=True)
 
         self.param.watch(redraw, ["shape_updated", "edit_by"])
         self.reference.param.watch(redraw, ["preview", "source", "last_result"])
