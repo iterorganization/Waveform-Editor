@@ -133,7 +133,8 @@ class ReferenceShape(Viewer):
             self.SOURCE_DEFAULT: f"{self.nice_settings.machine_preset} default",
             self.SOURCE_RESULT: "NICE result",
             self.SOURCE_IDS: (
-                f"{self.input_outline.uri} at t = {self.input_outline.time:g} s"
+                f"{self.input_outline.uri} (occurrence {self.input_outline.occurrence})"
+                f" at t = {self.input_outline.time:g} s"
             ),
         }[self.source]
         self._on_set()
@@ -160,7 +161,10 @@ class ReferenceShape(Viewer):
         try:
             with imas.DBEntry(self.input_outline.uri, "r") as entry:
                 self.preview = entry.get_slice(
-                    "equilibrium", self.input_outline.time, imas.ids_defs.CLOSEST_INTERP
+                    "equilibrium",
+                    self.input_outline.time,
+                    imas.ids_defs.CLOSEST_INTERP,
+                    self.input_outline.occurrence,
                 )
         except Exception as e:
             self.preview = None

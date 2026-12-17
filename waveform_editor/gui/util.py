@@ -86,6 +86,7 @@ class EquilibriumInput(Viewer):
     """A URI of an equilibrium IDS and one of the times it holds a slice for."""
 
     uri = param.String(label="URI of the equilibrium IDS")
+    occurrence = param.Integer(default=0, bounds=(0, None), label="Occurrence")
     time = param.Number(label="Time slice of the input equilibrium IDS")
     times = param.List(default=[], doc="The times the IDS holds a slice for")
     load = param.Event(label="Load")
@@ -98,11 +99,15 @@ class EquilibriumInput(Viewer):
     def __panel__(self):
         return pn.Column(
             pn.pane.HTML("<b>Equilibrium IDS source</b>", margin=(0, 0, 6, 0)),
-            pn.widgets.TextInput.from_param(
-                self.param.uri,
-                name="IDS URI",
-                placeholder="imas:hdf5?path=...",
-                sizing_mode="stretch_width",
+            pn.Row(
+                pn.widgets.TextInput.from_param(
+                    self.param.uri,
+                    name="IDS URI",
+                    placeholder="imas:hdf5?path=...",
+                    sizing_mode="stretch_width",
+                ),
+                pn.widgets.IntInput.from_param(self.param.occurrence, width=90),
+                margin=0,
             ),
             pn.Row(
                 pn.widgets.FloatInput.from_param(
@@ -155,7 +160,7 @@ class EquilibriumInput(Viewer):
         self.param.trigger("load")
         self.reading = False
 
-    @param.depends("uri", watch=True)
+    @param.depends("uri", "occurrence", watch=True)
     async def _read_times(self):
         """Read the times the IDS holds a slice for, so that only those can be
         chosen."""
@@ -183,7 +188,8 @@ class EquilibriumInput(Viewer):
             return []
         try:
             with imas.DBEntry(self.uri, "r") as entry:
-                return entry.get("equilibrium", lazy=True).time.tolist()
+                ids = entry.get("equilibrium", self.occurrence, lazy=True)
+                return ids.time.tolist()
         except Exception as e:
             pn.state.notifications.error(f"Could not read {self.uri}: {e}")
             return []
