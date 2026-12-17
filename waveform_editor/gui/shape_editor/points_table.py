@@ -54,16 +54,28 @@ class WeightedPointsTable(param.Parameterized):
             },
             formatters={self.COL_R: coordinate, self.COL_Z: coordinate},
             titles={self.COL_WEIGHT: "Weight"},
+            header_tooltips={
+                self.COL_R: "Radial position of the point",
+                self.COL_Z: "Height of the point",
+                self.COL_WEIGHT: "How many times the point is repeated in the "
+                "boundary: the higher, the closer the shape is pulled to it",
+            },
             buttons={self.COL_DELETE: TRASH_ICON},
-            selectable=False,
+            # Selecting a row highlights its point on the plot
+            selectable=True,
             sortable={self.COL_NUMBER: False},
             widths={self.COL_NUMBER: 50},
             row_height=36,
             configuration={
                 "headerSortElement": SORT_ICON,
-                # The empty row makes them mixed types, which are sorted as text
+                # The empty row makes them mixed types, which are sorted as text,
+                # and it stays at the bottom to add a point in
                 "columns": [
-                    {"field": column, "sorter": "number"}
+                    {
+                        "field": column,
+                        "sorter": "number",
+                        "sorterParams": {"alignEmptyValues": "bottom"},
+                    }
                     for column in (self.COL_R, self.COL_Z, self.COL_WEIGHT)
                 ],
             },
@@ -136,6 +148,12 @@ class WeightedPointsTable(param.Parameterized):
         rows = self._valid_rows().index
         self._tabulator.selection = [int(rows[i]) for i in indices if i < len(rows)]
 
+    def selected_points(self):
+        """The positions, in those of get_points, of the points of the selected
+        rows."""
+        rows = list(self._valid_rows().index)
+        return [rows.index(i) for i in self._tabulator.selection if i in rows]
+
     def _update_tabulator(self):
         """Update the Tabulator to reflect the current DataFrame."""
         points = self.points[[self.COL_R, self.COL_Z, self.COL_WEIGHT]]
@@ -155,6 +173,8 @@ class WeightedPointsTable(param.Parameterized):
             if event.row < n_data_rows:
                 df = self.points.copy()
                 df = df.drop(index=event.row).reset_index(drop=True)
+                # The rows after it move up, so the selection would be off by one
+                self._tabulator.selection = []
                 self.param.update(points=df)
                 self._update_tabulator()
 

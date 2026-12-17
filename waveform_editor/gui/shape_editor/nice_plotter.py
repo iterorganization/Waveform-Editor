@@ -244,6 +244,8 @@ class NicePlotter(Viewer):
             self.plasma_shape.extra_points_table,
         ):
             table.param.watch(self._push_points_to_plot, "points")
+            # The Tabulator of the table
+            table.__panel__().param.watch(self._on_rows_selected, "selection")
 
         self.panel_layout = pn.Param(
             self.display_settings.param,
@@ -335,6 +337,21 @@ class NicePlotter(Viewer):
         shape = self.plasma_shape
         for table in (shape.points_table, shape.extra_points_table):
             table.select(new if table is shape.active_points_table else [])
+
+    def _on_rows_selected(self, *events):
+        """Highlight the points of the rows selected in the table on the plot."""
+        table = self.plasma_shape.active_points_table
+        if self._points_renderer is None or table is None:
+            return
+        indices = table.selected_points()
+
+        def apply():
+            selected = self._points_renderer.data_source.selected
+            # The plot may have selected them itself
+            if selected.indices != indices:
+                selected.indices = indices
+
+        pn.state.execute(apply, schedule=True)
 
     def _capture_figure(self, plot, element):
         """Keep hold of the figure, so its ranges can follow the machine preset."""
