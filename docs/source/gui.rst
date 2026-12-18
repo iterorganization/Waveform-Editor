@@ -481,6 +481,8 @@ Once a reference shape is set, choose how to edit the target shape before you st
   g₁ and g₂ are measured from: when enabled, they are given to NICE as extra points of
   the boundary, repeated **Strike-point weight** times, in every mode of the target
   shape, and the target g₁ and g₂ are their distances from the reference points.
+  Without the **First x-point**, a limiter shape has no strike points: their inputs
+  are hidden and they are not used, and they come back as they were with the x-point.
 * **Edit as free points**: Turns the current target shape, including its weights and
   extra points, into a table of free points with their R, Z and weight, which you can
   then move, add and delete. **Fit parameterisation to points** goes back to

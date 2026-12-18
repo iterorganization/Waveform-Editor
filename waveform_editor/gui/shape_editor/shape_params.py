@@ -246,8 +246,11 @@ class PlasmaShapeParams(Viewer):
 
     def strike_points(self):
         """The (r, z) of the enabled strike points, by the gap measured from their
-        reference point. Only ITER's gaps define them."""
+        reference point. Only ITER's gaps define them, and only the legs of the
+        first x-point have them: a limiter shape keeps them for when it has one."""
         if settings.nice.machine_preset != NiceSettings.PRESET_ITER:
+            return {}
+        if not self.first_x_point:
             return {}
         points = {
             "gap1": (
@@ -285,7 +288,11 @@ class PlasmaShapeParams(Viewer):
             row("inner"),
             row("outer"),
             pn.widgets.IntInput.from_param(self.param.strike_weight, width=150),
-            visible=settings.nice.param.machine_preset.rx() == NiceSettings.PRESET_ITER,
+            # A limiter shape has no strike points
+            visible=(
+                settings.nice.param.machine_preset.rx() == NiceSettings.PRESET_ITER
+            )
+            & self.param.first_x_point.rx(),
         )
 
     def _checkbox(self, n, help_text, **kwargs):

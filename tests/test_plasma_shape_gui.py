@@ -54,6 +54,48 @@ def test_strike_points_as_free_points_and_gaps():
     assert shape.target_gap_inputs(gaps)["strike_points"] == {}
 
 
+def test_strike_points_without_x_point():
+    shape = iter_default_shape()
+    p = shape.shape_params
+    inputs = p.strike_point_inputs()
+    gaps = MACHINE_GAPS[NiceSettings.PRESET_ITER]
+    shape.edit_by = shape.EDIT_GAPS
+    p.param.update(
+        strike_inner_enabled=True,
+        strike_outer_enabled=True,
+        strike_inner_z=-3.692,
+        strike_weight=3,
+    )
+    strike = {"gap1": (4.223, -3.692), "gap2": GAP_POINTS["gap2"]}
+    assert inputs.visible and p.strike_points() == strike
+    assert shape.outline_r[-6:] == [4.2230] * 3 + [5.5650] * 3
+
+    p.first_x_point = False  # a limiter shape
+    assert not inputs.visible and p.strike_points() == {}
+    assert shape.target_gap_inputs(gaps)["strike_points"] == {}
+    assert (shape.outline_r, shape.outline_z) == (shape.param_r, shape.param_z)
+    assert min(shape.outline_z) > -3.692
+    # Its stored strike points are kept
+    assert p.strike_inner_enabled and p.strike_outer_enabled
+    assert (p.strike_inner_z, p.strike_weight) == (-3.692, 3)
+
+    p.first_x_point = True
+    assert inputs.visible and p.strike_points() == strike
+    assert shape.target_gap_inputs(gaps)["strike_points"] == strike
+    assert shape.outline_r[-6:] == [4.2230] * 3 + [5.5650] * 3
+
+
+def test_strike_points_without_x_point_as_free_points():
+    shape = iter_default_shape()
+    p = shape.shape_params
+    shape.edit_by = shape.EDIT_SLIDERS
+    p.param.update(strike_inner_enabled=True, first_x_point=False)
+    n = len(shape.param_r)
+    assert len(shape.outline_r) == n
+    shape._edit_as_points()
+    assert len(shape.points_table.get_points()[0]) == n
+
+
 def test_target_gaps_of_west(monkeypatch):
     monkeypatch.setattr(settings.nice, "machine_preset", NiceSettings.PRESET_WEST)
     shape = PlasmaShape()
