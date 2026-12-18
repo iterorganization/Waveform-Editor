@@ -1,9 +1,9 @@
 import asyncio
 import copy
-import importlib.resources
 import logging
 import xml.etree.ElementTree as ET
 from datetime import datetime
+from typing import NamedTuple
 
 import imas
 import panel as pn
@@ -23,21 +23,12 @@ from waveform_editor.gui.shape_editor.shape_params import MACHINE_SHAPES
 from waveform_editor.gui.shape_editor.waveform_sync import WaveformSync
 from waveform_editor.gui.util import DragHandle, set_xml_parameter
 from waveform_editor.settings import NiceSettings, settings
-from waveform_editor.shape_editor.flux import has_flux_map
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration, Start
-from waveform_editor.shape_editor.plasma_shape_calc import (
-    outline_distances,
-    outline_metrics,
-)
+from waveform_editor.shape_editor.nice_mesh import NiceMesh
+from waveform_editor.shape_editor.plasma_shape_calc import outline_metrics
 
 logger = logging.getLogger(__name__)
-
-
-def _has_grid(equilibrium):
-    """Whether an equilibrium holds the mesh of NICE"""
-    grids = equilibrium.grids_ggd
-    return bool(len(grids) and len(grids[0].grid) and len(grids[0].grid[0].space))
 
 
 # NICE reads the target boundary into an array of this fixed size
@@ -45,10 +36,20 @@ def _has_grid(equilibrium):
 MAX_BOUNDARY_POINTS = 5000
 
 
+class Run(NamedTuple):
+    """A NICE run in the run history."""
+
+    label: str
+    equilibrium: IDSToplevel
+    pf_active: IDSToplevel
+    mesh: NiceMesh | None
+    auto: bool
+
+
 class ShapeEditor(Viewer):
     MAX_LOG_LINES = 10000
-    # Pixels below the top of the plot that are not its frame, of its axis
-    BELOW_PLOT = 340
+    # Share of the window height the plot is fitted to
+    PLOT_HEIGHT = 0.7
     PLOT_OFFSET = (275, 96)
     # Seconds the inputs must be unchanged before auto run runs NICE again
     AUTO_RUN_DELAY = 0.3
@@ -102,7 +103,6 @@ class ShapeEditor(Viewer):
         # Whether auto run is running NICE, and whether the inputs changed since
         self._submitting = False
         self._inputs_changed = False
-        self._grids_ggd = None
         self.run_select = pn.widgets.Select(
             options={},
             disabled=True,
@@ -115,32 +115,24 @@ class ShapeEditor(Viewer):
             md.param.watch(self._load_machine_description, "uri")
             md.param.trigger("uri")
 
-        self.xml_text = (
-            importlib.resources.files("waveform_editor.shape_editor.xml_param")
-            .joinpath("param.xml")
-            .read_text()
-        )
-
         # UI Configuration
-        missing = pn.rx(self._missing_inputs)(
-            self.nice_settings.param.is_inverse_mode,
-            self.plasma_shape.param.has_shape,
-            self.plasma_properties.param.has_properties,
-            self.nice_settings.param.are_required_filled,
-        )
-        self._cannot_run = missing.rx.bool()
-        missing_text = pn.rx(" and ".join)(missing)
-        button_start = pn.widgets.Button(
-            name="Run",
-            button_type="primary",
-            icon="player-play",
-            on_click=self.submit,
+        self._cannot_run = pn.rx(self._missing_inputs).rx.bool()
+        button_start = pn.ui.SplitButton(
+            label="Run",
+            items=[{"label": "Run from scratch", "icon": "restart_alt"}],
+            description="Run NICE from the last converged result. Use "
+            "the dropdown to run from scratch instead.",
+            color="primary",
+            icon="play_arrow",
             disabled=self._cannot_run | self.param.auto_run.rx(),
             margin=(10, 0, 2, 0),
+            on_click=self._on_run_click,
         )
         # What is missing is shown on hover
         cannot_run_hint = pn.pane.HTML(
-            pn.rx('<span title="{}" style="cursor:help">⚠️</span>').format(missing_text),
+            pn.rx('<span title="{}" style="cursor:help">⚠️</span>').format(
+                self._missing_inputs
+            ),
             visible=self._cannot_run,
             margin=(15, 10, 2, 0),
         )
@@ -153,10 +145,10 @@ class ShapeEditor(Viewer):
         auto_run_switch = pn.widgets.Switch.from_param(
             self.param.auto_run, name="", margin=(20, 15, 2, 10)
         )
-        button_stop = pn.widgets.Button(
-            name="Stop",
-            button_type="danger",
-            icon="player-stop",
+        button_stop = pn.ui.Button(
+            label="Stop",
+            color="error",
+            icon="stop",
             on_click=self.stop_nice,
             disabled=self.communicator.param.any_running.rx.not_(),
             margin=(10, 10, 2, 0),
@@ -217,6 +209,7 @@ class ShapeEditor(Viewer):
         left_col = pn.Column(
             self.nice_plotter.flux_map_pane,
             self.nice_plotter.legend,
+            self.coil_currents.limit_alert,
             self.metrics,
             sizing_mode="stretch_height",
             styles={"flex": "0 0 auto", "width": "min-content"},
@@ -263,19 +256,32 @@ class ShapeEditor(Viewer):
         if left is not None:
             self.PLOT_OFFSET = (left - plot.frame_width, top)
         left, top = self.PLOT_OFFSET
-        plot.fit(width - left - event.obj.min_right, height - top - self.BELOW_PLOT)
+        plot.fit(width - left - event.obj.min_right, height * self.PLOT_HEIGHT)
 
-    def _missing_inputs(self, is_inverse, has_shape, has_properties, has_settings):
-        """What is missing to run NICE, empty when nothing is."""
-        return [
-            text
-            for text, is_missing in (
-                ("Set a target shape", is_inverse and not has_shape),
-                ("Fill in the plasma properties", not has_properties),
-                ("Set the machine description in the settings", not has_settings),
+    @param.depends(
+        "nice_settings.is_inverse_mode",
+        "nice_settings.are_required_filled",
+        "plasma_shape.has_shape",
+        "plasma_properties.has_properties",
+    )
+    def _missing_inputs(self):
+        """What is missing to run NICE, as a bullet list, empty when nothing is."""
+        missing = []
+        if self.nice_settings.is_inverse_mode and not self.plasma_shape.has_shape:
+            missing.append(
+                "Missing a target shape. Set a target shape in the Plasma Shape menu"
             )
-            if is_missing
-        ]
+        if not self.plasma_properties.has_properties:
+            missing.append(
+                "Missing plasma properties. Fill in the empty fields in the Plasma "
+                "Properties tab"
+            )
+        if not self.nice_settings.are_required_filled:
+            missing.append(
+                "Missing required settings. Fill in the fields marked with a warning "
+                "in the settings menu"
+            )
+        return "\n".join(f"• {item}" for item in missing)
 
     def _limit_drag(self, handle):
         """Let the handle go only as far as the plot can be resized."""
@@ -347,7 +353,7 @@ class ShapeEditor(Viewer):
     def _clear_results(self):
         """Drop the result and the runs, since they are of another machine description
         now."""
-        self.communicator.param.update(equilibrium=None, pf_active=None)
+        self.communicator.param.update(equilibrium=None, pf_active=None, mesh=None)
         self.metrics.result = {}
         self.run_history = []
         self.run_select.options = {}
@@ -360,17 +366,23 @@ class ShapeEditor(Viewer):
         Args:
             auto: Whether the run is an auto run.
         """
-        if auto and self.run_history and self.run_history[-1][0].startswith("Auto"):
+        if auto and self.run_history and self.run_history[-1].auto:
             self.run_history.pop()
         label = (
             f"{'Auto run' if auto else 'Run'} {len(self.run_history) + 1}: "
             f"{self.nice_settings.mode} ({datetime.now():%H:%M:%S})"
         )
         self.run_history.append(
-            (label, self.communicator.equilibrium, self.communicator.pf_active)
+            Run(
+                label=label,
+                equilibrium=self.communicator.equilibrium,
+                pf_active=self.communicator.pf_active,
+                mesh=self.communicator.mesh,
+                auto=auto,
+            )
         )
         self._list_runs()
-        self.run_select.value = len(self.run_history) - 1
+        self.run_select.value = self.run_history[-1]
         self.run_select.disabled = False
 
     def _list_runs(self, unsaved=None):
@@ -380,9 +392,7 @@ class ShapeEditor(Viewer):
             unsaved: The label of the result shown, if it is not kept, to list on top
                 so that any run in the history can be selected to return to it.
         """
-        runs = {
-            name: i for i, (name, _, _) in reversed(list(enumerate(self.run_history)))
-        }
+        runs = {run.label: run for run in reversed(self.run_history)}
         self.run_select.options = {unsaved: None, **runs} if unsaved else runs
 
     def _restore_run(self, event):
@@ -390,12 +400,14 @@ class ShapeEditor(Viewer):
         is shown already, as a new run is when it is added."""
         if event.new is None:
             return
-        _, equilibrium, pf_active = self.run_history[event.new]
-        if equilibrium is self.communicator.equilibrium:
+        run = event.new
+        if run.equilibrium is self.communicator.equilibrium:
             return
-        self.communicator.param.update(equilibrium=equilibrium, pf_active=pf_active)
+        self.communicator.param.update(
+            equilibrium=run.equilibrium, pf_active=run.pf_active, mesh=run.mesh
+        )
         self.coil_currents.sync_ui_with_pf_active(
-            pf_active, equilibrium.time_slice[0].global_quantities.ip
+            run.pf_active, run.equilibrium.time_slice[0].global_quantities.ip
         )
         self._update_metrics()
         self._list_runs()
@@ -464,40 +476,15 @@ class ShapeEditor(Viewer):
         # the DD!
         slice.profiles_1d.psi = self.plasma_properties.psi_norm
 
-    def _on_nice_run_finished(self, success):
-        problem = self._result_problem() if success else ""
-        if success and not problem:
-            # Show the gaps of the result, instead of the target gaps
-            if self.nice_plotter.show_gaps:
-                self.nice_plotter.show_result_gaps = True
-                self.nice_plotter.show_target_gaps = False
+    def _on_nice_run_finished(self, exit_status):
+        """Notify when a run failed."""
+        if exit_status is not None:
+            error = f"NICE stopped with an error (status {exit_status})"
+        elif not self.communicator.converged:
+            error = "NICE did not converge"
+        else:
             return
-        self.communicator.converged = False
-        pn.state.notifications.error(
-            f"NICE did not converge{problem}. Check the Logging tab for details."
-        )
-
-    def _result_problem(self):
-        """Why the result of a run NICE says converged is wrong, empty if it is not:
-        it has no poloidal flux, or it misses the target shape of an inverse run by
-        more than a quarter of its minor radius, as when NICE converges to a plasma
-        elsewhere."""
-        time_slice = self.communicator.equilibrium.time_slice[0]
-        if not has_flux_map(time_slice):
-            return ": it gave no poloidal flux"
-        shape = self.plasma_shape
-        if self.nice_settings.is_direct_mode or not shape.has_shape:
-            return ""
-        outline = time_slice.boundary.outline
-        if len(outline.r) < 3:
-            return ": its result has no boundary"
-        distance = outline_distances(
-            shape.outline_r, shape.outline_z, outline.r, outline.z
-        ).max()
-        minor_radius = (max(shape.outline_r) - min(shape.outline_r)) / 2
-        if distance < minor_radius / 4:
-            return ""
-        return f": its result misses the target shape by up to {distance:.2f} m"
+        pn.state.notifications.error(f"{error}. Check the Logging tab for details.")
 
     def _has_valid_boundary(self):
         """Check that the target boundary fits in the fixed size array NICE reads it
@@ -528,7 +515,7 @@ class ShapeEditor(Viewer):
         Returns:
             True if every configured parameter exists in the XML, False otherwise.
         """
-        for name, value in self.nice_settings.xml_parameters.items():
+        for name, value in self.nice_settings.preset_xml_parameters().items():
             parameter = xml_params.find(name)
             if parameter is None:
                 pn.state.notifications.error(
@@ -539,9 +526,14 @@ class ShapeEditor(Viewer):
             parameter.text = str(value)
         return True
 
-    async def submit(self, event=None):
+    async def submit(self, from_scratch=False):
         """Run NICE once, while auto run is off."""
-        await self._run_nice(auto=False)
+        await self._run_nice(auto=False, from_scratch=from_scratch)
+
+    async def _on_run_click(self, value):
+        """Run NICE when the Run or Run from scratch button is clicked."""
+        # The "Run" button provides its label, the from-scratch button provides a dict
+        await self.submit(from_scratch=isinstance(value, dict))
 
     async def _auto_submit(self, event=None):
         """Run NICE on a change of its inputs, while auto run is on. Changes made
@@ -566,20 +558,20 @@ class ShapeEditor(Viewer):
         finally:
             self._submitting = False
 
-    async def _run_nice(self, auto):
+    async def _run_nice(self, auto, from_scratch=False):
         """Submit a new equilibrium reconstruction job to NICE, passing the machine
         description IDSs and an input equilibrium IDS.
 
         Args:
             auto: Whether the run is an auto run.
+            from_scratch: Whether to start the NICE run from scratch
         """
 
         if not self._has_valid_boundary():
             return
 
         self.coil_currents.fill_pf_active(self.pf_active)
-        xml_params = ET.fromstring(self.xml_text)
-        self.coil_currents.write_coil_groups(xml_params)
+        xml_params = ET.fromstring(self.nice_settings.param_xml())
         if not self._apply_xml_parameters(xml_params):
             return
 
@@ -587,6 +579,8 @@ class ShapeEditor(Viewer):
             xml_params, "algoMode", 11 if self.nice_settings.is_direct_mode else 31
         )
         start = self.communicator.start_mode(self.nice_settings.is_direct_mode)
+        if from_scratch:
+            start = Start.SCRATCH
         start_from_scratch = int(start is Start.SCRATCH)
         # Only let NICE output a GGD grid when starting from scratch, to avoid
         # (de)serialization overhead
@@ -606,8 +600,7 @@ class ShapeEditor(Viewer):
         if start is Start.DATA:
             # Copy, so the stored result in the run history is not modified
             equilibrium = copy.deepcopy(self.communicator.equilibrium)
-            if not _has_grid(equilibrium):
-                equilibrium.grids_ggd = self._grids_ggd
+            equilibrium.grids_ggd = self.communicator.mesh.grids_ggd
         else:
             equilibrium = self._create_equilibrium()
         self._fill_equilibrium(equilibrium)
@@ -628,8 +621,6 @@ class ShapeEditor(Viewer):
         # NICE crashed without a result
         if self.communicator.equilibrium is previous_equilibrium:
             return
-        if _has_grid(self.communicator.equilibrium):
-            self._grids_ggd = self.communicator.equilibrium.grids_ggd
         self.coil_currents.sync_ui_with_pf_active(
             self.communicator.pf_active, self.plasma_properties.ip
         )
@@ -653,7 +644,8 @@ class ShapeEditor(Viewer):
         gaps = MACHINE_GAPS.get(self.nice_settings.machine_preset)
         if gaps is None:
             return {}
-        return gaps.compute_gaps(**gaps.gap_inputs(time_slice))
+        contour = self.communicator.mesh.psi_contour
+        return gaps.compute_gaps(**gaps.gap_inputs(time_slice, contour))
 
     def _update_target_metrics(self, *events):
         """Show the shape of the target, if there is one drawn."""
@@ -701,6 +693,9 @@ class ShapeEditor(Viewer):
         "nice_settings.md_pf_passive.uri",
         "nice_settings.md_wall.uri",
         "nice_settings.md_iron_core.uri",
+        "nice_settings.machine_preset",  # NICE only reads its XML parameters on start
+        "nice_settings.custom_param_xml",
+        "nice_settings.xml_parameters",
         watch=True,
     )
     async def stop_nice(self, event=None):

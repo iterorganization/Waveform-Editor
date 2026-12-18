@@ -18,6 +18,7 @@ from libmuscle.manager.manager import Manager
 from ymmsl import Operator
 
 from waveform_editor.settings import settings
+from waveform_editor.shape_editor.nice_mesh import NiceMesh, has_grid
 
 # YMMSL configuration for NICE inverse mode
 _muscle3_inv_configuration = """
@@ -135,6 +136,14 @@ def run_muscle_manager(
         _muscle3_dir_configuration if is_direct_mode else _muscle3_inv_configuration
     )
     config = ymmsl.load(config_str.format(xml_path=xml_path))
+    try:
+        from ymmsl.v0_2 import resolve_timelines
+    except ImportError:
+        pass  # MUSCLE3 0.10 has no timelines
+    else:
+        # The manager of MUSCLE3 0.11 needs them, which muscle_manager resolves
+        for model in config.models.values():
+            resolve_timelines(model)
     manager = Manager(config)
     server_location = manager.get_server_location()
     pipe.send(server_location)
@@ -164,6 +173,7 @@ class NiceIntegration(param.Parameterized):
     any_running = param.Boolean(doc="Any of the processes above is running")
     equilibrium = param.ClassSelector(class_=IDSToplevel)
     pf_active = param.ClassSelector(class_=IDSToplevel)
+    mesh = param.ClassSelector(class_=NiceMesh, doc="The mesh the equilibrium lies on")
 
     processing = param.Boolean(doc="NICE is processing an equilibrium")
     converged = param.Boolean(
@@ -174,7 +184,7 @@ class NiceIntegration(param.Parameterized):
         self,
         imas_factory,
         on_output: Callable[[str | bytes], None],
-        on_run_finished: Callable[[bool], None],
+        on_run_finished: Callable[[int | None], None],
     ):
         super().__init__()
         self.imas_factory = imas_factory
@@ -337,10 +347,18 @@ class NiceIntegration(param.Parameterized):
 
     @param.depends("equilibrium", watch=True)
     def _update_converged(self):
-        if self.equilibrium is None:
-            self.converged = False
-        else:
-            self.converged = bool(self.equilibrium.code.output_flag[0] == 0)
+        """Sets whether a NICE run has converged or not."""
+        self.converged = bool(
+            self.equilibrium is not None
+            and self.equilibrium.code.output_flag[0] == 0
+            and self.has_flux_map
+        )
+
+    @property
+    def has_flux_map(self):
+        """Whether the result has a poloidal flux and a mesh it lies on."""
+        psi = self.equilibrium.time_slice[0].ggd[0].psi[0].values
+        return self.mesh is not None and len(psi) > 0
 
     @param.depends("nice_running", watch=True)
     async def _nice_running_changed(self):
@@ -352,7 +370,7 @@ class NiceIntegration(param.Parameterized):
                 self.last_run_successful = retcode == 0
                 if not self.last_run_successful:
                     self.converged = False
-                    self.on_run_finished(False)
+                    self.on_run_finished(retcode)
             # Bold green on success, bold red on failure:
             color = "\033[32;1m" if retcode == 0 else "\033[31;1m"
             # Add signal description (if relevant), e.g. 'Segmentation fault'
@@ -420,8 +438,10 @@ class NiceIntegration(param.Parameterized):
         self._last_result = equilibrium
         pf_active = self.imas_factory.new("pf_active")
         pf_active.deserialize(pfa)
-        self.param.update(equilibrium=equilibrium, pf_active=pf_active)
-        self.on_run_finished(self.converged)
+        # A warm started result has no grid, its mesh is that of the last result
+        mesh = NiceMesh(equilibrium.grids_ggd) if has_grid(equilibrium) else self.mesh
+        self.param.update(mesh=mesh, equilibrium=equilibrium, pf_active=pf_active)
+        self.on_run_finished(None)
         self.processing = False
 
 

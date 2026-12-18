@@ -28,11 +28,13 @@ class MachineGaps(ABC):
     GAP_METADATA = {}
 
     @abstractmethod
-    def gap_inputs(self, time_slice):
+    def gap_inputs(self, time_slice, contour):
         """The arguments of measure for a solved equilibrium.
 
         Args:
             time_slice: The equilibrium time slice.
+            contour: Function returning the contour of the flux of a time slice at a
+                level, as a list of (N, 2) arrays of (r, z).
         """
 
     def shape_inputs(self, x_points):

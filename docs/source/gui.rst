@@ -299,8 +299,11 @@ it: hover over it to see what is missing. The live output of NICE is shown in th
 Starting from the previous equilibrium
 """"""""""""""""""""""""""""""""""""""
 
-After a converged run, NICE starts the next run from its equilibrium instead of from
-scratch where it can, which improves the convergence of NICE.
+After a converged run, NICE starts the next run from its previous equilibrium to
+improve convergence in many cases. However, sometimes the previous equilibrium is
+in a bad state (too far from the desired output of the new run), which may cause NICE 
+to not converge at all. In this case, you can choose **Run from scratch** from the 
+dropdown next to the **Run** button to let NICE solve from scratch in this case.
 
 Run history
 """""""""""
@@ -393,11 +396,12 @@ Display
 """""""
 This contains options to change the visualization in the plotting area.
 You can show or hide each plotting element: the contour lines and heatmap of the
-poloidal flux, the coils, the limiter and divertor, the vacuum vessel, the passive
-structures, the iron core, the plasma facing components, the x-point and o-point, the
-separatrix and the target shape. For the ITER and WEST presets, you can also show the
-gaps, of the target shape and of the resulting shape. You can also choose how many
-contour levels to plot, and the opacity of the heatmap.
+poloidal flux, the mesh of NICE, the coils, the limiter and divertor, the vacuum
+vessel, the passive structures, the iron core, the plasma facing components, the
+x-point and o-point, the strike points, the separatrix and the target shape. For the ITER and WEST
+presets, you can also show the gaps, of the target shape and of the resulting
+shape. You can also choose how many contour levels to plot, and the opacity of the
+heatmap. The display settings are kept between sessions.
 
 .. _machine_presets:
 
@@ -407,7 +411,9 @@ This contains preset options for the ITER and WEST tokamaks. You can select the 
 cluster that you're using, and then the tokamak to run NICE for. Note that these presets 
 depend on machine description data that is (presently) available on the SDCC or WEST 
 Partner Zone compute clusters. On any other compute environment, you can keep the default 
-Custom and provide the URIs of the machine description yourself.
+Custom and provide the URIs of the machine description yourself. The ITER and WEST presets
+use their own NICE parameter file on any cluster. The Custom machine preset needs the path
+to a NICE parameter file of your own.
 
 NICE Configuration
 """"""""""""""""""

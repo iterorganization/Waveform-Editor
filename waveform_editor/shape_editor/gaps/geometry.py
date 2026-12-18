@@ -3,8 +3,6 @@
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
-from waveform_editor.shape_editor.flux import flux_contours
-
 
 def closest_outline_point(point, r, z, is_closed=True, facing=None):
     """The point of an outline closest to a point.
@@ -88,17 +86,3 @@ def interpolate_branch(x, y, at, branch):
 def geometric_centre(r, z):
     """The centre of the bounding box of an outline."""
     return (np.min(r) + np.max(r)) / 2, (np.min(z) + np.max(z)) / 2
-
-
-def psi_contour(time_slice, level):
-    """The contour of the poloidal flux on the GGD NICE fills, at a level.
-
-    Args:
-        time_slice: The equilibrium time slice.
-        level: The flux to contour.
-
-    Returns:
-        List of (N, 2) arrays of (r, z), one per piece of the contour.
-    """
-    contour = flux_contours(time_slice, [level])
-    return [np.asarray(piece) for piece in contour.allsegs[0] if len(piece) > 1]

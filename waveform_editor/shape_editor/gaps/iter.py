@@ -17,7 +17,6 @@ from waveform_editor.shape_editor.gaps.geometry import (
     closest_contour_point,
     closest_outline_point,
     geometric_centre,
-    psi_contour,
 )
 
 # The points the gaps are measured from, in metres (r, z)
@@ -41,7 +40,7 @@ class IterGaps(MachineGaps):
         "Rmax": ("Rₘₐₓ", "m", "Outboard boundary radius"),
     }
 
-    def gap_inputs(self, time_slice):
+    def gap_inputs(self, time_slice, contour):
         """Takes the separatrix up to the top of the plasma, as DINA does, only for a
         diverted plasma, with an x-point on its boundary."""
         quantities = time_slice.global_quantities
@@ -50,7 +49,7 @@ class IterGaps(MachineGaps):
             node.critical_type == 1 and np.isclose(node.psi, quantities.psi_boundary)
             for node in time_slice.contour_tree.node
         )
-        pieces = psi_contour(time_slice, quantities.psi_boundary) if diverted else []
+        pieces = contour(time_slice, quantities.psi_boundary) if diverted else []
         return {
             "outline_r": outline.r,
             "outline_z": outline.z,

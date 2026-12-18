@@ -1,5 +1,6 @@
 import imas
 from imas.ids_path import IDSPath
+from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
 from waveform_editor.derived_waveform import DerivedWaveform
@@ -137,6 +138,7 @@ class WaveformStore:
         """
         created = []
         for group, name, value, _ in quantities:
+            value = f"{value:.4g}"  # 4 significant digits, scientific when long
             if name in self.config.waveform_map:
                 self._store_in_waveform(name, value, time)
             else:
@@ -168,7 +170,7 @@ class WaveformStore:
         Args:
             group: Name of the group to create the waveform in, added if it is new.
             name: Name of the waveform.
-            value: Value to store.
+            value: Value to store, as YAML text.
             time: The time to store the value at.
         """
         if group not in self.config.groups:
@@ -186,7 +188,7 @@ class WaveformStore:
 
         Args:
             name: Name of the waveform.
-            value: Value to store.
+            value: Value to store, as YAML text.
             time: The time to store the value at.
         """
         waveform = self.config[name]
@@ -203,14 +205,16 @@ class WaveformStore:
                 f"already runs until t={last.end}. Store at a later time."
             )
 
+        # Loaded by ruamel, so the YAML keeps the notation of the text
+        value = YAML().load(value)
         if isinstance(last, PiecewiseLinearTendency):
             waveform.yaml[-1]["time"].append(float(time))
-            waveform.yaml[-1]["value"].append(float(value))
+            waveform.yaml[-1]["value"].append(value)
         else:
             entry = CommentedMap(
                 type="piecewise",
                 time=[float(last.end), float(time)],
-                value=[float(value), float(value)],
+                value=[value, value],
             )
             # The flow style the other tendencies are written in
             entry.fa.set_flow_style()

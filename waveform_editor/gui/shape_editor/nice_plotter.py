@@ -21,8 +21,7 @@ from waveform_editor.gui.shape_editor.coil_currents import current_limit
 from waveform_editor.gui.shape_editor.plasma_properties import PlasmaProperties
 from waveform_editor.gui.shape_editor.plasma_shape import PlasmaShape
 from waveform_editor.gui.util import STYLES
-from waveform_editor.settings import NiceSettings, settings
-from waveform_editor.shape_editor.flux import flux_contours, flux_grid, has_flux_map
+from waveform_editor.settings import DisplaySettings, NiceSettings, settings
 from waveform_editor.shape_editor.gaps import MACHINE_GAPS
 from waveform_editor.shape_editor.nice_integration import NiceIntegration
 
@@ -108,33 +107,7 @@ class NicePlotter(Viewer):
     plasma_properties = param.ClassSelector(class_=PlasmaProperties, precedence=-1)
     nice_settings = param.ClassSelector(class_=NiceSettings, precedence=-1)
 
-    # Plot parameters
-    show_contour = param.Boolean(default=True, label="Show contour lines")
-    levels = param.Integer(
-        default=20, bounds=(1, 200), label="Number of contour levels"
-    )
-    show_heatmap = param.Boolean(default=False, label="Show heatmap")
-    heatmap_alpha = param.Number(
-        default=0.7, bounds=(0.0, 1.0), step=0.05, label="Heatmap opacity"
-    )
-    show_coils = param.Boolean(default=True, label="Show coils")
-    show_wall = param.Boolean(default=True, label="Show limiter and divertor")
-    show_vacuum_vessel = param.Boolean(
-        default=True, label="Show inner and outer vacuum vessel"
-    )
-    show_passive_structures = param.Boolean(
-        default=True, label="Show passive structures"
-    )
-    show_iron_core = param.Boolean(default=True, label="Show iron core")
-    show_plasma_facing_components = param.Boolean(
-        default=True, label="Show plasma facing components"
-    )
-    show_xo = param.Boolean(default=True, label="Show x-point and o-point")
-    show_separatrix = param.Boolean(default=True, label="Show separatrix")
-    show_target_shape = param.Boolean(default=True, label="Show target shape")
-    show_gaps = param.Boolean(default=True, label="Show gaps")
-    show_target_gaps = param.Boolean(default=True, label="Show target shape gaps")
-    show_result_gaps = param.Boolean(default=False, label="Show resulting shape gaps")
+    display_settings = param.ClassSelector(class_=DisplaySettings, precedence=-1)
 
     # Renderer of the editable points, set once the plot is first rendered
     _points_renderer = None
@@ -160,6 +133,7 @@ class NicePlotter(Viewer):
     def __init__(self, **params):
         super().__init__(**params)
         self.nice_settings = settings.nice
+        self.display_settings = settings.display
         self._figure = None
         self.nice_settings.param.watch(self._apply_machine_ranges, "machine_preset")
         self.param.watch(self._apply_machine_ranges, "wall")
@@ -169,6 +143,7 @@ class NicePlotter(Viewer):
             # Bokeh only toggles a tool that has a callback
             callback=CustomJS(code=""),
             active_callback="auto",
+            active=True,
         )
         self._zoom_tool.on_change("active", self._on_zoom_toggled)
         self._apply_machine_ranges()
@@ -179,9 +154,8 @@ class NicePlotter(Viewer):
             frame_width=self.frame_width,
             frame_height=self.frame_height,
             title="",
-            xlabel="r [m]",
-            ylabel="z [m]",
-            fontsize={"labels": 15, "ticks": 11},
+            labelled=[],
+            fontsize={"ticks": 11},
             hooks=[self._capture_figure],
         )
         self.CONTOUR_OPTS = hv.opts.Contours(
@@ -189,6 +163,10 @@ class NicePlotter(Viewer):
             colorbar=True,
             tools=["hover"],
             colorbar_opts={"title": "Poloidal flux [Wb]"},
+            # Set a hook rather than colorbar=show_colorbar, as HoloViews only
+            # creates the colorbar when the plot is first drawn and ignores later
+            # changes to it
+            hooks=[self._show_colorbar],
             show_legend=False,
         )
         self.CONTOUR_ON_HEATMAP_OPTS = hv.opts.Contours(
@@ -210,9 +188,12 @@ class NicePlotter(Viewer):
                 ("psi", "@image{0.000} Wb"),
             ],
             colorbar_opts={"title": "Poloidal flux [Wb]"},
+            hooks=[self._show_colorbar],
             show_legend=False,
         )
-        self.TARGET_SHAPE_OPTS = hv.opts.Curve(color="blue")
+        self.TARGET_SHAPE_OPTS = hv.opts.Curve(
+            color="blue", line_dash="solid", line_width=2
+        )
         # Static on purpose. The draw tool binds to this element's renderer, and
         # redrawing it either breaks the binding or feeds edits back into redraws.
         self.editable_points = hv.Points([], kdims=["r", "z"], vdims=["weight"]).opts(
@@ -223,6 +204,7 @@ class NicePlotter(Viewer):
             hooks=[self._capture_points_renderer],
         )
         flux_map_elements = [
+            hv.DynamicMap(self._plot_mesh),
             hv.DynamicMap(self._plot_result),
             hv.DynamicMap(self._plot_wall),
             hv.DynamicMap(self._plot_components),
@@ -263,7 +245,7 @@ class NicePlotter(Viewer):
             table.param.watch(self._push_points_to_plot, "points")
 
         self.panel_layout = pn.Param(
-            self.param,
+            self.display_settings.param,
             show_name=False,
             widgets={
                 "show_target_shape": {
@@ -347,11 +329,19 @@ class NicePlotter(Viewer):
         # Scrolling over an axis would zoom only that axis, stretching the machine
         for tool in plot.state.select(WheelZoomTool):
             tool.zoom_on_axis = False
-        # The zoom button replaces these, as these would not keep aspect ratio
-        unwanted = (BoxZoomTool, ResetTool)
+        for tool in plot.state.select(BoxZoomTool):
+            tool.match_aspect = True
+        # The zoom button replaces it, as it would not keep the aspect ratio
         toolbar = plot.state.toolbar
-        tools = [t for t in toolbar.tools if not isinstance(t, unwanted)]
+        tools = [t for t in toolbar.tools if not isinstance(t, ResetTool)]
         toolbar.tools = [*tools, self._zoom_tool]
+        plot.state.min_border = 5
+        self._apply_machine_ranges()
+
+    def _show_colorbar(self, plot, element):
+        """Show or hide the colorbar of the plot"""
+        if (colorbar := plot.handles.get("colorbar")) is not None:
+            colorbar.visible = self.display_settings.show_colorbar
 
     def _machine_ranges(self):
         """The r and z range of the machine of the selected preset, or of its limiter
@@ -427,8 +417,9 @@ class NicePlotter(Viewer):
         can_zoom = self._limiter_ranges() is not None
         self._zoom_tool.visible = can_zoom
         if not can_zoom:
-            # Else showing it again, for another wall, would zoom in at once
             self._zoom_tool.active = False
+        elif event is not None:
+            self._zoom_tool.active = True
         if self._figure is not None:
             r_range, z_range = self._machine_ranges()
             self._figure.x_range.start, self._figure.x_range.end = r_range
@@ -446,13 +437,12 @@ class NicePlotter(Viewer):
 
     @pn.depends(
         "plasma_shape.redraw",
-        "show_target_shape",
+        "display_settings.show_target_shape",
         "nice_settings.mode",
         "communicator.equilibrium",
         "communicator.converged",
-        "show_gaps",
-        "show_target_gaps",
-        "show_result_gaps",
+        "display_settings.show_target_gaps",
+        "display_settings.show_result_gaps",
         "nice_settings.machine_preset",
     )
     def _plot_target(self):
@@ -463,7 +453,10 @@ class NicePlotter(Viewer):
     def _plot_plasma_shape(self):
         shape = self.plasma_shape
         empty = hv.Overlay([hv.Curve([]).opts(self.TARGET_SHAPE_OPTS)])
-        if self.nice_settings.is_direct_mode or not self.show_target_shape:
+        if (
+            self.nice_settings.is_direct_mode
+            or not self.display_settings.show_target_shape
+        ):
             return empty
         reference = hv.Curve([])
         if (outline := self._reference_outline()) is not None:
@@ -498,18 +491,21 @@ class NicePlotter(Viewer):
         if reference.is_choosing:
             return reference.candidate_outline
         # In the reference shape view, the reference is the target shape itself
-        if reference.show and reference.r is not None and not shape.is_reference:
+        if (
+            self.display_settings.show_reference_shape
+            and reference.r is not None
+            and not shape.is_reference
+        ):
             return reference.r, reference.z
         return None
 
     @pn.depends(
         "communicator.equilibrium",
         "communicator.converged",
-        "show_separatrix",
-        "show_target_shape",
-        "show_gaps",
-        "show_target_gaps",
-        "show_result_gaps",
+        "display_settings.show_separatrix",
+        "display_settings.show_target_shape",
+        "display_settings.show_target_gaps",
+        "display_settings.show_result_gaps",
         "nice_settings.mode",
         "nice_settings.machine_preset",
         "plasma_shape.redraw",
@@ -517,8 +513,11 @@ class NicePlotter(Viewer):
     def _legend_html(self):
         """The legend of the lines in the plot."""
         shape = self.plasma_shape
-        shapes = not self.nice_settings.is_direct_mode and self.show_target_shape
-        gaps = self.nice_settings.machine_preset in MACHINE_GAPS and self.show_gaps
+        shapes = (
+            not self.nice_settings.is_direct_mode
+            and self.display_settings.show_target_shape
+        )
+        gaps = self.nice_settings.machine_preset in MACHINE_GAPS
         items = (
             (
                 "Target shape",
@@ -537,17 +536,20 @@ class NicePlotter(Viewer):
             (
                 "Separatrix",
                 "3px solid red",
-                self.show_separatrix and self.communicator.equilibrium is not None,
+                self.display_settings.show_separatrix
+                and self.communicator.equilibrium is not None,
             ),
             (
                 "Target gaps",
                 "2px dashed blue",
-                gaps and self.show_target_gaps and self.has_target(),
+                gaps and self.display_settings.show_target_gaps and self.has_target(),
             ),
             (
                 "Result gaps",
                 "2px dashed red",
-                gaps and self.show_result_gaps and self.communicator.converged,
+                gaps
+                and self.display_settings.show_result_gaps
+                and self.communicator.converged,
             ),
         )
         return "".join(
@@ -606,14 +608,16 @@ class NicePlotter(Viewer):
     @pn.depends(
         "communicator.equilibrium",
         "communicator.pf_active",
-        "show_heatmap",
-        "heatmap_alpha",
-        "show_contour",
-        "levels",
-        "show_separatrix",
-        "show_xo",
+        "display_settings.show_heatmap",
+        "display_settings.heatmap_alpha",
+        "display_settings.show_colorbar",
+        "display_settings.show_contour",
+        "display_settings.levels",
+        "display_settings.show_separatrix",
+        "display_settings.show_xo",
+        "display_settings.show_strike_points",
         "pf_active",
-        "show_coils",
+        "display_settings.show_coils",
     )
     def _plot_result(self):
         """The layers that change with a NICE result, in one DynamicMap so that a
@@ -623,6 +627,7 @@ class NicePlotter(Viewer):
             * self._plot_contours()
             * self._plot_separatrix()
             * self._plot_xo_points()
+            * self._plot_strike_points()
             * self._plot_coil_rectangles()
         )
 
@@ -634,20 +639,21 @@ class NicePlotter(Viewer):
         """
         rectangles = []
         paths = []
-        if self.show_coils and self.pf_active is not None:
+        if self.display_settings.show_coils and self.pf_active is not None:
             for idx, coil in enumerate(self.pf_active.coil):
                 name = str(coil.name)
                 fill_alpha = 0  # Coil is in red when beyond its current limit
+                limit = current_limit(coil)
                 if self.communicator.pf_active and len(
                     self.communicator.pf_active.coil
                 ) == len(self.pf_active.coil):
                     current = self.communicator.pf_active.coil[idx].current.data[0]
                     units = self.communicator.pf_active.coil[idx].current.metadata.units
                     name = f"{name} | {current:.0f} {units}"
-                    limit = current_limit(coil)
                     if limit is not None and abs(current) > limit:
                         fill_alpha = 0.4
-                        name = f"{name} (limit {limit:.0f} {units})"
+                if limit is not None:
+                    name = f"{name} (limit {limit:.0f} A)"
                 for element in coil.element:
                     rect = element.geometry.rectangle
                     outline = element.geometry.outline
@@ -697,19 +703,21 @@ class NicePlotter(Viewer):
             Holoviews Image containing the poloidal flux field.
         """
         equilibrium = self.communicator.equilibrium
-        if not self.show_heatmap or equilibrium is None:
+        if not self.display_settings.show_heatmap or equilibrium is None:
             return self._empty_heatmap()
 
-        if not has_flux_map(equilibrium.time_slice[0]):
+        if not self.communicator.has_flux_map:
             return self._empty_heatmap()
 
         if self._heatmap_cache[0] is not equilibrium:
-            grid = flux_grid(equilibrium.time_slice[0], self.HEATMAP_RESOLUTION)
+            grid = self.communicator.mesh.flux_grid(
+                equilibrium.time_slice[0], self.HEATMAP_RESOLUTION
+            )
             self._heatmap_cache = (equilibrium, grid)
         return (
             hv.Image(self._heatmap_cache[1], kdims=["r", "z"], vdims=["psi"])
             .opts(self.HEATMAP_OPTS)
-            .opts(alpha=self.heatmap_alpha)
+            .opts(alpha=self.display_settings.heatmap_alpha)
         )
 
     def _empty_heatmap(self):
@@ -726,13 +734,15 @@ class NicePlotter(Viewer):
             Contour plot of psi.
         """
         equilibrium = self.communicator.equilibrium
-        if not self.show_contour or equilibrium is None:
+        if not self.display_settings.show_contour or equilibrium is None:
             contours = hv.Contours(([0], [0], 0), vdims="psi")
         else:
-            contours = self._calc_contours(equilibrium, self.levels)
+            contours = self._calc_contours(equilibrium, self.display_settings.levels)
 
         return contours.opts(
-            self.CONTOUR_ON_HEATMAP_OPTS if self.show_heatmap else self.CONTOUR_OPTS
+            self.CONTOUR_ON_HEATMAP_OPTS
+            if self.display_settings.show_heatmap
+            else self.CONTOUR_OPTS
         )
 
     def _calc_contours(self, equilibrium, levels):
@@ -746,10 +756,10 @@ class NicePlotter(Viewer):
         Returns:
             Holoviews contours object
         """
-        if not has_flux_map(equilibrium.time_slice[0]):
+        if not self.communicator.has_flux_map:
             return hv.Contours(([0], [0], 0), vdims="psi")
 
-        trics = flux_contours(equilibrium.time_slice[0], levels)
+        trics = self.communicator.mesh.flux_contours(equilibrium.time_slice[0], levels)
         return hv.Contours(self._extract_contour_segments(trics), vdims="psi")
 
     def _extract_contour_segments(self, tricontour):
@@ -775,7 +785,7 @@ class NicePlotter(Viewer):
             Holoviews curve containing the separatrix.
         """
         equilibrium = self.communicator.equilibrium
-        if not self.show_separatrix or equilibrium is None:
+        if not self.display_settings.show_separatrix or equilibrium is None:
             r = z = []
             contour = hv.Contours(([0], [0], 0), vdims="psi")
         else:
@@ -791,7 +801,7 @@ class NicePlotter(Viewer):
             hover_tooltips=[("", "Separatrix")],
         ) * contour.opts(self.CONTOUR_OPTS)
 
-    @pn.depends("wall", "show_vacuum_vessel")
+    @pn.depends("wall", "display_settings.show_vacuum_vessel")
     def _plot_vacuum_vessel(self):
         """Generates path for inner and outer vacuum vessel.
 
@@ -799,7 +809,7 @@ class NicePlotter(Viewer):
             Holoviews path containing the geometry.
         """
         paths = []
-        if self.show_vacuum_vessel and self.wall is not None:
+        if self.display_settings.show_vacuum_vessel and self.wall is not None:
             for unit in self.wall.description_2d[0].vessel.unit:
                 name = str(unit.name)
                 annular = unit.annular
@@ -814,7 +824,20 @@ class NicePlotter(Viewer):
                     )
         return _geometry_paths(paths)
 
-    @pn.depends("wall", "show_wall")
+    @pn.depends("communicator.mesh", "display_settings.show_mesh")
+    def _plot_mesh(self):
+        """The edges of the triangles of the mesh of NICE, below the other layers."""
+        # Using hv.Segments rather than hv.TriMesh, as TriMesh is much heavier to load
+        # for large meshes
+        segments = np.empty((0, 4))
+        mesh = self.communicator.mesh
+        if self.display_settings.show_mesh and mesh is not None:
+            segments = mesh.segments
+        return hv.Segments(segments).opts(
+            color="gray", line_width=0.5, alpha=0.5, show_legend=False
+        )
+
+    @pn.depends("wall", "display_settings.show_wall")
     def _plot_wall(self):
         """Generates path for limiter and divertor.
 
@@ -822,7 +845,7 @@ class NicePlotter(Viewer):
             Holoviews path containing the geometry.
         """
         paths = []
-        if self.show_wall and self.wall is not None:
+        if self.display_settings.show_wall and self.wall is not None:
             for unit in self.wall.description_2d[0].limiter.unit:
                 name = str(unit.name)
                 r_vals = unit.outline.r
@@ -830,7 +853,7 @@ class NicePlotter(Viewer):
                 paths.append((r_vals, z_vals, name))
         return _geometry_paths(paths)
 
-    @pn.depends("wall", "show_plasma_facing_components")
+    @pn.depends("wall", "display_settings.show_plasma_facing_components")
     def _plot_components(self):
         """Generates paths for the plasma facing components, which a machine
         describes alongside the limiter it is computed with.
@@ -839,7 +862,10 @@ class NicePlotter(Viewer):
             Holoviews path containing the geometry.
         """
         paths = []
-        if self.show_plasma_facing_components and self.wall is not None:
+        if (
+            self.display_settings.show_plasma_facing_components
+            and self.wall is not None
+        ):
             # The first description is the limiter the equilibrium is computed with
             for description in list(self.wall.description_2d)[1:]:
                 for unit in description.limiter.unit:
@@ -849,7 +875,7 @@ class NicePlotter(Viewer):
                     )
         return _geometry_paths(paths, color="gray", line_width=1)
 
-    @pn.depends("pf_passive", "show_passive_structures")
+    @pn.depends("pf_passive", "display_settings.show_passive_structures")
     def _plot_passive_structures(self):
         """Generates paths for the passive conducting structures.
 
@@ -857,7 +883,10 @@ class NicePlotter(Viewer):
             Holoviews path containing the geometry.
         """
         paths = []
-        if self.show_passive_structures and self.pf_passive is not None:
+        if (
+            self.display_settings.show_passive_structures
+            and self.pf_passive is not None
+        ):
             paths = [
                 (*_element_outline(element.geometry, loop.name), str(loop.name))
                 for loop in self.pf_passive.loop
@@ -865,7 +894,7 @@ class NicePlotter(Viewer):
             ]
         return _geometry_paths(paths, color="darkgray")
 
-    @pn.depends("iron_core", "show_iron_core")
+    @pn.depends("iron_core", "display_settings.show_iron_core")
     def _plot_iron_core(self):
         """Generates paths for the iron core segments.
 
@@ -873,7 +902,7 @@ class NicePlotter(Viewer):
             Holoviews path containing the geometry.
         """
         paths = []
-        if self.show_iron_core and self.iron_core is not None:
+        if self.display_settings.show_iron_core and self.iron_core is not None:
             paths = [
                 (*_element_outline(segment.geometry, segment.name), str(segment.name))
                 for segment in self.iron_core.segment
@@ -889,7 +918,7 @@ class NicePlotter(Viewer):
         o_points = []
         x_points = []
         equilibrium = self.communicator.equilibrium
-        if self.show_xo and equilibrium is not None:
+        if self.display_settings.show_xo and equilibrium is not None:
             for node in equilibrium.time_slice[0].contour_tree.node:
                 point = (node.r, node.z)
                 if node.critical_type == 1:
@@ -897,21 +926,41 @@ class NicePlotter(Viewer):
                 elif node.critical_type == 0 or node.critical_type == 2:
                     o_points.append(point)
 
-        o_scatter = hv.Scatter(o_points).opts(
+        o_scatter = hv.Points(o_points, kdims=["r", "z"]).opts(
             marker="o",
             size=10,
             color="black",
             show_legend=False,
-            hover_tooltips=[("", "O-point")],
+            hover_tooltips=[("O-point (R, Z)", "@r{0.000} m, @z{0.000} m")],
         )
-        x_scatter = hv.Scatter(x_points).opts(
+        x_scatter = hv.Points(x_points, kdims=["r", "z"]).opts(
             marker="x",
             size=10,
             color="black",
             show_legend=False,
-            hover_tooltips=[("", "X-point")],
+            hover_tooltips=[("X-point (R, Z)", "@r{0.000} m, @z{0.000} m")],
         )
         return o_scatter * x_scatter
+
+    def _plot_strike_points(self):
+        """Plots the strike points"""
+        points = []
+        equilibrium = self.communicator.equilibrium
+        if self.display_settings.show_strike_points and equilibrium is not None:
+            for node in equilibrium.time_slice[0].contour_tree.node:
+                levelset = node.levelset
+                if node.critical_type == 1 and len(levelset.r) > 1:
+                    points += [
+                        (levelset.r[0], levelset.z[0]),
+                        (levelset.r[-1], levelset.z[-1]),
+                    ]
+        return hv.Points(points, kdims=["r", "z"]).opts(
+            marker="square",
+            size=10,
+            color="red",
+            show_legend=False,
+            hover_tooltips=[("Strike point (R, Z)", "@r{0.000} m, @z{0.000} m")],
+        )
 
     def _plot_clearance_gaps(self):
         """Plots the gaps of the target shape in blue and of the resulting shape in
@@ -920,12 +969,14 @@ class NicePlotter(Viewer):
         shape = self.plasma_shape
         equilibrium = self.communicator.equilibrium
         target, result = [], []
-        if gaps is not None and self.show_gaps:
-            if self.show_target_gaps and self.has_target():
+        if gaps is not None:
+            if self.display_settings.show_target_gaps and self.has_target():
                 inputs = gaps.shape_inputs(shape.target_x_points)
                 target = gaps.measure(shape.outline_r, shape.outline_z, **inputs)
-            if self.show_result_gaps and self.communicator.converged:
-                result = gaps.measure(**gaps.gap_inputs(equilibrium.time_slice[0]))
+            if self.display_settings.show_result_gaps and self.communicator.converged:
+                time_slice = equilibrium.time_slice[0]
+                inputs = gaps.gap_inputs(time_slice, self.communicator.mesh.psi_contour)
+                result = gaps.measure(**inputs)
         return self._plot_measured_gaps(gaps, target, "blue") * (
             self._plot_measured_gaps(gaps, result, "red")
         )

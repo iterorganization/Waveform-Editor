@@ -1,4 +1,3 @@
-import importlib.resources
 import xml.etree.ElementTree as ET
 
 import pandas as pd
@@ -28,6 +27,7 @@ class SettingsModal(Viewer):
     RESET_BUTTON_WIDTH = 180
 
     def _section_label(self, text):
+        """A heading above a section."""
         return pn.pane.HTML(
             f'<p class="settings-section-label">{text}</p>',
             stylesheets=STYLES,
@@ -36,6 +36,7 @@ class SettingsModal(Viewer):
         )
 
     def _settings_section(self, *items):
+        """A card holding the settings of a section."""
         return pn.Column(
             *items,
             stylesheets=STYLES,
@@ -43,26 +44,8 @@ class SettingsModal(Viewer):
             sizing_mode="stretch_width",
         )
 
-    def _detail_section(self, label, parameters, toggle):
-        """A section of plot parameters, shown while the toggle that enables them is.
-
-        Args:
-            label: The title of the section.
-            parameters: Names of the parameters of the plotter in the section.
-            toggle: The boolean parameter that shows the section.
-        """
-        return pn.Column(
-            self._section_label(label),
-            self._settings_section(
-                pn.Param(
-                    self.nice_plotter.param, parameters=parameters, show_name=False
-                )
-            ),
-            visible=toggle,
-            sizing_mode="stretch_width",
-        )
-
     def _form_row(self, label, widget, warning=None):
+        """A labelled input, with an optional warning next to it."""
         items = [
             pn.pane.HTML(
                 f'<span class="form-row-label">{label}</span>',
@@ -85,6 +68,7 @@ class SettingsModal(Viewer):
     def __init__(self, nice_plotter: NicePlotter, **params):
         super().__init__(**params)
         self.nice_settings = settings.nice
+        self.display_settings = settings.display
         self.nice_plotter = nice_plotter
 
         modal = self._build_modal()
@@ -102,18 +86,15 @@ class SettingsModal(Viewer):
         self.panel = pn.Row(button_icon, modal)
 
         self.nice_settings.param.watch(
-            self._update_md_inputs_visibility, ["machine_preset"]
+            self._update_md_inputs_visibility, ["cluster", "machine_preset"]
         )
         self._update_md_inputs_visibility(None)
+        self.nice_settings.param.watch(
+            self._refresh_parameters, ["machine_preset", "custom_param_xml"]
+        )
 
     def _parameters_section(self):
         """A table of every NICE parameter, which writes edits to the settings."""
-        parameters = ET.fromstring(
-            importlib.resources.files("waveform_editor.shape_editor.xml_param")
-            .joinpath("param.xml")
-            .read_text()
-        )
-        self._defaults = {p.tag: (p.text or "").strip() for p in parameters}
         self.parameter_table = pn.widgets.Tabulator(
             self._parameter_frame(),
             show_index=False,
@@ -135,6 +116,10 @@ class SettingsModal(Viewer):
             page_size=self.NICE_PARAM_PAGE_SIZE,
             on_edit=self._on_parameter_edit,
         )
+        changed_only = pn.widgets.Checkbox(name="Show changed only", align="center")
+        self.parameter_table.add_filter(
+            pn.bind(self._filter_changed, changed_only=changed_only)
+        )
         reset = pn.widgets.Button(
             name="Reset all to defaults",
             width=self.RESET_BUTTON_WIDTH,
@@ -142,13 +127,17 @@ class SettingsModal(Viewer):
         )
         return pn.Column(
             self._section_label("NICE parameters"),
-            self._settings_section(self.parameter_table, reset),
+            self._settings_section(self.parameter_table, pn.Row(reset, changed_only)),
             sizing_mode="stretch_width",
         )
 
     def _parameter_frame(self):
         """The table contents: each parameter, its value and its default."""
-        overrides = self.nice_settings.xml_parameters
+        overrides = self.nice_settings.preset_xml_parameters()
+        defaults = {}
+        if not self.nice_settings.missing_param_xml():
+            parameters = ET.fromstring(self.nice_settings.param_xml())
+            defaults = {p.tag: (p.text or "").strip() for p in parameters}
         return pd.DataFrame(
             [
                 {
@@ -156,38 +145,140 @@ class SettingsModal(Viewer):
                     self.NICE_PARAM_COL_VALUE: str(overrides.get(name, default)),
                     self.NICE_PARAM_COL_DEFAULT: default,
                 }
-                for name, default in self._defaults.items()
-            ]
+                for name, default in defaults.items()
+            ],
+            columns=[
+                self.NICE_PARAM_COL_NAME,
+                self.NICE_PARAM_COL_VALUE,
+                self.NICE_PARAM_COL_DEFAULT,
+            ],
         )
 
-    def _reset_parameters(self, event=None):
-        """Put every parameter back to the value NICE is shipped with."""
-        self.nice_settings.xml_parameters = {}
+    def _filter_changed(self, frame, changed_only):
+        """The parameters to show: all, or only those changed from their default."""
+        if not changed_only:
+            return frame
+        values = frame[self.NICE_PARAM_COL_VALUE].astype(str).str.strip()
+        return frame[values != frame[self.NICE_PARAM_COL_DEFAULT]]
+
+    def _refresh_parameters(self, event=None):
+        """Show the parameters again, as the defaults depend on the machine preset."""
         self.parameter_table.value = self._parameter_frame()
+
+    def _reset_parameters(self, event=None):
+        """Put every parameter of the machine back to the value NICE is shipped with."""
+        self.nice_settings.set_preset_xml_parameters({})
+        self._refresh_parameters()
 
     def _on_parameter_edit(self, event):
         """Keep an edited parameter in the settings, unless it is back to default."""
         row = self.parameter_table.value.iloc[event.row]
         name = row[self.NICE_PARAM_COL_NAME]
-        overrides = dict(self.nice_settings.xml_parameters)
+        overrides = dict(self.nice_settings.preset_xml_parameters())
         value = str(event.value).strip()
         if value == row[self.NICE_PARAM_COL_DEFAULT]:
             overrides.pop(name, None)
         else:
             overrides[name] = value
-        self.nice_settings.xml_parameters = overrides
+        self.nice_settings.set_preset_xml_parameters(overrides)
 
     def _build_modal(self):
-        # Inputs for machine description URIs
-        self._md_inputs = {}
+        """Creates the modal, with a tab per kind of setting."""
+        self.tabs = pn.Tabs(
+            ("Display", self._display_tab()),
+            ("Machine Presets", self._machine_presets_tab()),
+            ("NICE Configuration", self._nice_tab()),
+            margin=(20, 20, 0, 20),
+            width=self.MODAL_WIDTH,
+            height=self.MODAL_HEIGHT,
+            stylesheets=STYLES,
+        )
+        return pn.Modal(self.tabs, stylesheets=STYLES)
 
-        # --- Machine Presets tab ---
-        cluster_selector = pn.widgets.Select.from_param(
-            self.nice_settings.param.cluster, name="", width=self.PRESET_WIDTH
+    def _tab(self, *items):
+        """A scrollable tab."""
+        return pn.Column(
+            *items, pn.Spacer(height=10), sizing_mode="stretch_width", scroll=True
         )
-        preset_selector = pn.widgets.Select.from_param(
-            self.nice_settings.param.machine_preset, name="", width=self.PRESET_WIDTH
+
+    def _display_tab(self):
+        """Show display settings."""
+        display_settings = self.display_settings.param
+        is_inverse = self.nice_settings.param.is_inverse_mode.rx()
+        return self._tab(
+            self._section_label("Poloidal Flux"),
+            self._settings_section(
+                pn.Column(
+                    self._display_inputs("show_contour", margin=0),
+                    self._options(
+                        self._display_inputs("levels", margin=0),
+                        visible=display_settings.show_contour,
+                    ),
+                    self._display_inputs("show_heatmap", margin=0),
+                    self._options(
+                        self._display_inputs("heatmap_alpha", margin=0),
+                        visible=display_settings.show_heatmap,
+                    ),
+                    self._display_inputs("show_colorbar", "show_mesh", margin=0),
+                    margin=(5, 10),
+                ),
+            ),
+            self._section_label("Machine"),
+            self._settings_section(
+                self._display_inputs(
+                    "show_coils",
+                    "show_wall",
+                    "show_vacuum_vessel",
+                    "show_passive_structures",
+                    "show_iron_core",
+                    "show_plasma_facing_components",
+                )
+            ),
+            self._section_label("Result"),
+            self._settings_section(
+                self._display_inputs(
+                    "show_separatrix",
+                    "show_xo",
+                    "show_strike_points",
+                    "show_result_gaps",
+                )
+            ),
+            self._section_label("Target"),
+            self._settings_section(
+                pn.Column(
+                    pn.widgets.Checkbox.from_param(
+                        display_settings.show_target_shape, visible=is_inverse
+                    ),
+                    self.nice_plotter.plasma_shape.reference.show_input(),
+                    pn.widgets.Checkbox.from_param(
+                        display_settings.show_target_gaps, visible=is_inverse
+                    ),
+                    margin=(5, 10),
+                ),
+            ),
         )
+
+    def _display_inputs(self, *names, margin=(5, 10)):
+        """The inputs of display settings."""
+        return pn.Param(
+            self.display_settings.param,
+            parameters=list(names),
+            show_name=False,
+            margin=margin,
+        )
+
+    def _options(self, *items, visible):
+        """Options of a toggle, nested under it and only there while it is on."""
+        return pn.Column(
+            *items,
+            visible=visible,
+            styles={"border-left": "2px solid #dee2e6", "padding-left": "8px"},
+            margin=(0, 0, 4, 22),
+        )
+
+    def _machine_presets_tab(self):
+        """The cluster, machine preset and machine description URIs."""
+        self._md_inputs = {}
         md_rows = {True: [], False: []}
         for md in self.nice_settings.machine_descriptions:
             self._md_inputs[md] = pn.widgets.TextInput.from_param(md.param.uri, name="")
@@ -202,103 +293,43 @@ class SettingsModal(Viewer):
                     WarningIndicator(margin=10, visible=not_loaded),
                 )
             )
-        machine_preset_content = pn.Column(
+        return self._tab(
             self._section_label("Cluster"),
-            cluster_selector,
-            pn.Column(
-                self._section_label("Machine Preset"),
-                preset_selector,
-                visible=self.nice_settings.param.cluster.rx()
-                != self.nice_settings.CUSTOM,
+            pn.widgets.Select.from_param(
+                self.nice_settings.param.cluster, name="", width=self.PRESET_WIDTH
+            ),
+            self._section_label("Machine Preset"),
+            pn.widgets.Select.from_param(
+                self.nice_settings.param.machine_preset,
+                name="",
+                width=self.PRESET_WIDTH,
             ),
             self._section_label("Required Machine Descriptions"),
             self._settings_section(*md_rows[True]),
             self._section_label("Optional Machine Descriptions"),
             self._settings_section(*md_rows[False]),
-            sizing_mode="stretch_width",
-            scroll=True,
-        )
-
-        # --- Display tab ---
-        self._contour_detail = self._detail_section(
-            "Contour Detail", ["levels"], self.nice_plotter.param.show_contour
-        )
-        self._heatmap_detail = self._detail_section(
-            "Heatmap Detail", ["heatmap_alpha"], self.nice_plotter.param.show_heatmap
-        )
-
-        # Which gaps "Show gaps" shows, nested under it and only there while it is on
-        gap_options = pn.Column(
-            pn.widgets.Checkbox.from_param(
-                self.nice_plotter.param.show_target_gaps,
-                name="Target shape",
-                visible=self.nice_settings.param.is_inverse_mode.rx(),
-            ),
-            pn.widgets.Checkbox.from_param(
-                self.nice_plotter.param.show_result_gaps, name="Resulting shape"
-            ),
-            visible=self.nice_plotter.param.show_gaps,
-            styles={"border-left": "2px solid #dee2e6", "padding-left": "8px"},
-            margin=(0, 0, 4, 22),
-        )
-
-        display_content = pn.Column(
-            self._section_label("Visibility"),
-            self._settings_section(
-                pn.Param(
-                    self.nice_plotter.param,
-                    parameters=[
-                        "show_contour",
-                        "show_heatmap",
-                        "show_coils",
-                        "show_wall",
-                        "show_vacuum_vessel",
-                        "show_passive_structures",
-                        "show_iron_core",
-                        "show_plasma_facing_components",
-                        "show_xo",
-                        "show_separatrix",
-                        "show_target_shape",
-                        "show_gaps",
-                    ],
-                    show_name=False,
-                    widgets={
-                        "show_target_shape": {
-                            "visible": self.nice_settings.param.is_inverse_mode.rx()
-                        },
-                    },
+            pn.Column(
+                self._section_label("NICE Parameter File"),
+                self._settings_section(
+                    self._required_path_row(
+                        "param.xml", self.nice_settings.param.custom_param_xml
+                    )
                 ),
-                gap_options,
+                visible=self.nice_settings.param.machine_preset.rx()
+                == self.nice_settings.CUSTOM,
             ),
-            self._contour_detail,
-            self._heatmap_detail,
-            sizing_mode="stretch_width",
-            scroll=True,
         )
 
-        # --- NICE Configuration tab ---
-        nice_content = pn.Column(
+    def _nice_tab(self):
+        """The NICE executables, environment and parameters."""
+        return self._tab(
             self._section_label("Executables"),
             self._settings_section(
-                self._form_row(
-                    "Inverse executable",
-                    pn.widgets.TextInput.from_param(
-                        self.nice_settings.param.inv_executable, name=""
-                    ),
-                    WarningIndicator(
-                        margin=10,
-                        visible=self.nice_settings.param.inv_executable.rx() == "",
-                    ),
+                self._required_path_row(
+                    "Inverse executable", self.nice_settings.param.inv_executable
                 ),
-                self._form_row(
-                    "Direct executable",
-                    pn.widgets.TextInput.from_param(
-                        self.nice_settings.param.dir_executable, name=""
-                    ),
-                    WarningIndicator(
-                        margin=10,
-                        visible=self.nice_settings.param.dir_executable.rx() == "",
-                    ),
+                self._required_path_row(
+                    "Direct executable", self.nice_settings.param.dir_executable
                 ),
             ),
             self._section_label("Environment"),
@@ -309,28 +340,20 @@ class SettingsModal(Viewer):
                 ),
             ),
             self._parameters_section(),
-            sizing_mode="stretch_width",
-            scroll=True,
         )
 
-        self.tabs = pn.Tabs(
-            ("Display", display_content),
-            ("Machine Presets", machine_preset_content),
-            ("NICE Configuration", nice_content),
-            margin=(20, 20, 0, 20),
-            width=self.MODAL_WIDTH,
-            height=self.MODAL_HEIGHT,
-            stylesheets=STYLES,
+    def _required_path_row(self, label, parameter):
+        """A path, with a warning while it is empty."""
+        return self._form_row(
+            label,
+            pn.widgets.TextInput.from_param(parameter, name=""),
+            WarningIndicator(margin=10, visible=parameter.rx() == ""),
         )
-
-        return pn.Modal(self.tabs, stylesheets=STYLES)
 
     def _update_md_inputs_visibility(self, _):
-        """Disable machine description URI inputs if preset is selected."""
+        """Disable machine description URI inputs if a cluster provides them."""
         for inp in self._md_inputs.values():
-            inp.disabled = (
-                self.nice_settings.machine_preset != self.nice_settings.CUSTOM
-            )
+            inp.disabled = not self.nice_settings.has_custom_uris()
 
     def __panel__(self):
         return self.panel

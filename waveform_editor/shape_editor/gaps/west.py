@@ -16,7 +16,6 @@ from waveform_editor.shape_editor.gaps.geometry import (
     geometric_centre,
     interpolate_branch,
     project_point_to_line,
-    psi_contour,
 )
 
 # The arc the outer radial gaps are measured to, which passes through r=3 m on the
@@ -67,7 +66,7 @@ class WestGaps(MachineGaps):
         ),
     }
 
-    def gap_inputs(self, time_slice):
+    def gap_inputs(self, time_slice, contour):
         """Orders the x-points as FEEQS does, that of the first separatrix, closest in
         flux to the magnetic axis, first."""
         quantities = time_slice.global_quantities
@@ -83,7 +82,7 @@ class WestGaps(MachineGaps):
             "outline_z": time_slice.boundary.outline.z,
             "x_points": np.array(x_points),
             "magnetic_axis": (axis.r, axis.z),
-            "contour": lambda level: psi_contour(time_slice, level),
+            "contour": lambda level: contour(time_slice, level),
         }
 
     def shape_inputs(self, x_points):

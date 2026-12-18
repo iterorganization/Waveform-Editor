@@ -12,8 +12,11 @@ from waveform_editor.shape_editor.waveform_store import WaveformStore
 class WaveformSync(Viewer):
     """Stores the quantities of the last NICE run in waveforms, at a chosen time."""
 
-    export_time = param.Number(doc="The time the values are stored at")
+    export_time = param.Number(
+        label="Export time [s]", doc="The time the values are stored at"
+    )
     has_results = param.Boolean(doc="Whether a NICE run has values to store")
+    storing = param.Boolean(doc="Whether the values are being stored")
 
     COL_GROUP = "Group"
     COL_NAME = "Waveform"
@@ -56,6 +59,7 @@ class WaveformSync(Viewer):
                 no_results,
                 width=self.MODAL_WIDTH,
                 height=self.MODAL_HEIGHT,
+                loading=self.param.storing,
             ),
             stylesheets=STYLES,
             show_close_button=True,
@@ -91,15 +95,19 @@ class WaveformSync(Viewer):
 
     def _store(self, event=None):
         """Store every quantity of the last run in its waveform, and its outline."""
-        quantities = self.store.get_quantities(
-            self.communicator.equilibrium, self.communicator.pf_active
-        )
-        created = self.store.store(quantities, self.export_time)
-        if created:
-            self.main_gui.selector.refresh()
-        n_points = self.store.store_boundary_outline(
-            self.communicator.equilibrium, self.export_time
-        )
+        self.storing = True
+        try:
+            quantities = self.store.get_quantities(
+                self.communicator.equilibrium, self.communicator.pf_active
+            )
+            created = self.store.store(quantities, self.export_time)
+            if created:
+                self.main_gui.selector.refresh()
+            n_points = self.store.store_boundary_outline(
+                self.communicator.equilibrium, self.export_time
+            )
+        finally:
+            self.storing = False
         outline = f" and the boundary outline ({n_points} points)" if n_points else ""
 
         pn.state.notifications.success(
