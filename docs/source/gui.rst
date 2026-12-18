@@ -478,12 +478,18 @@ Once a reference shape is set, choose how to edit the target shape before you st
 * **Target gaps**: Only for the ITER and WEST presets. Edits the shape through
   sliders for its :ref:`gaps <shape_metrics>`, which start at the gaps of the
   current shape. Moving a slider fits the shape parameters to match the set gaps, and a
-  notification warns you if the closest shape misses a gap.
+  notification warns you if the closest shape misses a gap. For ITER, the **Inner** and
+  **Outer strike point** can be prescribed as well, starting at the reference points
+  g₁ and g₂ are measured from: when enabled, they are given to NICE as extra points of
+  the boundary, repeated **Strike-point weight** times, in every mode of the target
+  shape, and the target g₁ and g₂ are their distances from the reference points.
 * **Edit as free points**: Turns the current target shape, including its weights and
   extra points, into a table of free points with their R, Z and weight, which you can
-  then move, add and delete. **Fit parameterisation to points** goes back to
-  the shape parameterisation, fitted to the weighted points. **Clear points** removes 
-  all points.
+  then move, add and delete. **Keep every n-th point** thins the boundary points
+  copied (the first point and the extra points are always kept); changing it copies
+  the target again, replacing any points edited since. **Fit parameterisation to
+  points** goes back to the shape parameterisation, fitted to the weighted points.
+  **Clear points** removes all points.
   The weight of a point is the number of times it is repeated in the boundary given to
   NICE, so a higher weight pulls NICE more strongly towards it. Points can also be edited
   on the plot, using the **Point Draw Tool** (|point_draw_tool|): click to add a point,

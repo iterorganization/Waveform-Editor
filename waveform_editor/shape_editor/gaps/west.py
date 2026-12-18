@@ -85,7 +85,8 @@ class WestGaps(MachineGaps):
             "contour": lambda level: contour(time_slice, level),
         }
 
-    def shape_inputs(self, x_points):
+    def shape_inputs(self, x_points, strike_points=None):
+        # WEST has no strike-point gaps, so the strike points are not used
         return {"x_points": x_points}
 
     def measure(self, outline_r, outline_z, x_points, magnetic_axis=None, contour=None):
