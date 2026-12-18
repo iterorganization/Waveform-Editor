@@ -52,3 +52,16 @@ def test_strike_points_as_free_points_and_gaps():
     r, z, w = shape.points_table.get_points()
     assert (r[-1], z[-1], w[-1]) == (4.223, -3.692, 5) and len(r) == n + 1
     assert shape.target_gap_inputs(gaps)["strike_points"] == {}
+
+
+def test_target_gaps_of_west(monkeypatch):
+    monkeypatch.setattr(settings.nice, "machine_preset", NiceSettings.PRESET_WEST)
+    shape = PlasmaShape()
+    shape.reference.source = ReferenceShape.SOURCE_DEFAULT
+    shape.reference.set()
+    shape.edit_by = shape.EDIT_SLIDERS
+    gaps = MACHINE_GAPS[NiceSettings.PRESET_WEST]
+    inputs = shape.target_gap_inputs(gaps)
+    assert inputs == {"x_points": shape.target_x_points}
+    target = gaps.compute_gaps(shape.param_r, shape.param_z, **inputs)
+    assert target and None not in target.values()
