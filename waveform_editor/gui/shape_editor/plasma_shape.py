@@ -60,6 +60,7 @@ class PlasmaShape(Viewer):
 
     # The shape parameters that are fitted to the gaps
     FIT_PARAMS = ("a", "center_r", "center_z", "kappa", "delta", "rx", "zx")
+    LEG_ANGLES = ("leg_angle_outer", "leg_angle_inner")
     # How far a fitted shape may miss what it is fitted to without a warning [m]
     FIT_TOLERANCE = 0.005
 
@@ -77,8 +78,11 @@ class PlasmaShape(Viewer):
     def gap_params(self):
         """The shape parameters fitted to the gaps. A double null takes its shape
         from its upper x-point instead of its elongation and triangularity."""
-        if self.shape_params.second_x_point:
+        p = self.shape_params
+        if p.second_x_point:
             return ("a", "center_r", "center_z", "rx", "zx", "rx_upper", "zx_upper")
+        if not p.first_x_point:
+            return ("a", "center_r", "center_z", "kappa", "delta")
         return self.FIT_PARAMS
 
     def __init__(self):
@@ -99,8 +103,10 @@ class PlasmaShape(Viewer):
         # Whether the parameterisation is still to be fitted to the reference shape
         self._fit_pending = False
         self.gap_sliders = pn.FlexBox(margin=0)
-        # A double null has other gaps to fit to
-        self.shape_params.param.watch(self._on_second_x_point, "second_x_point")
+        # Other x-points have other gaps to fit to
+        self.shape_params.param.watch(
+            self._on_x_points, ["first_x_point", "second_x_point"]
+        )
         edit_by = self.param.edit_by.rx()
         # The inputs of every view, of which only those of the view are shown, as
         # building them again for each view is slow
@@ -110,7 +116,7 @@ class PlasmaShape(Viewer):
             ),
             pn.Column(
                 pn.Row(
-                    self.shape_params.second_x_point_input(),
+                    self.shape_params.x_point_inputs(),
                     pn.widgets.Checkbox.from_param(
                         self.display_settings.param.show_target_gaps,
                         name="Show target gaps",
@@ -122,6 +128,7 @@ class PlasmaShape(Viewer):
                     margin=0,
                 ),
                 self.gap_sliders,
+                self.shape_params.strike_point_inputs(),
                 visible=edit_by == self.EDIT_GAPS,
                 margin=0,
             ),
@@ -301,6 +308,9 @@ class PlasmaShape(Viewer):
             n_desired_bnd_points=p.n_desired_bnd_points,
             rx_upper=p.rx_upper if p.second_x_point else None,
             zx_upper=p.zx_upper if p.second_x_point else None,
+            lower_x_point=p.first_x_point,
+            leg_angle_outer=p.leg_angle_outer if p.leg_angles else None,
+            leg_angle_inner=p.leg_angle_inner if p.leg_angles else None,
         )
 
     def _refine_shape(self, r, z):
@@ -320,17 +330,24 @@ class PlasmaShape(Viewer):
             self.outline_r, self.outline_z = r, z
 
         if p.extra_points_enabled:
-            self._append_extra_points()
+            self._append_points(*self.extra_points_table.get_points())
+        if strike := p.strike_points():
+            self._append_points(
+                *zip(*strike.values(), strict=True), [p.strike_weight] * len(strike)
+            )
 
-    def _append_extra_points(self):
-        """Append the weighted points to the parameterized boundary. They go last
+    def _append_points(self, r, z, weights):
+        """Append weighted points to the parameterized boundary. They go last
         because NICE measures every point against the first one, so repeats of the
         first point would cancel out."""
-        extra_r, extra_z = self.extra_points_table.get_outline_coordinates()
-        if not extra_r:
-            return
-        self.outline_r = self.outline_r + extra_r
-        self.outline_z = self.outline_z + extra_z
+        r, z = apply_point_weights(r, z, weights)
+        self.outline_r = self.outline_r + r
+        self.outline_z = self.outline_z + z
+
+    def target_gap_inputs(self, gaps):
+        """The arguments of gaps.measure besides the outline, for the target shape."""
+        strike = {} if self.is_points else self.shape_params.strike_points()
+        return gaps.shape_inputs(self.target_x_points, strike)
 
     def _edit_as_points(self, event=None):
         """Edit the target shape as it is, with its weights and extra points, as free
@@ -341,9 +358,12 @@ class PlasmaShape(Viewer):
         weights = (
             [1] * len(r) if self.param_weights is None else list(self.param_weights)
         )
-        if self.shape_params.extra_points_enabled:
+        p = self.shape_params
+        if p.extra_points_enabled:
             extra_r, extra_z, extra_weights = self.extra_points_table.get_points()
             r, z, weights = r + extra_r, z + extra_z, weights + extra_weights
+        for strike_r, strike_z in p.strike_points().values():
+            r, z, weights = r + [strike_r], z + [strike_z], weights + [p.strike_weight]
         self.points_table.set_points(r, z, weights)
         self.edit_by = self.EDIT_POINTS
 
@@ -377,7 +397,7 @@ class PlasmaShape(Viewer):
         p = self.shape_params
         x_points = sorted(x_points, key=lambda point: point[1])  # the lower one first
         fitted, distances = fit_params_to_outline(
-            r, z, p.n_desired_bnd_points, x_points
+            r, z, p.n_desired_bnd_points, x_points, p.leg_angles, p.first_x_point
         )
         if distances.max() > self.FIT_TOLERANCE:
             pn.state.notifications.warning(
@@ -387,8 +407,13 @@ class PlasmaShape(Viewer):
         top = np.argmax(z)
         # A single null is ready for a double null: the second x-point at the top
         rx_upper, zx_upper = x_points[1] if len(x_points) > 1 else (r[top], z[top])
+        # A limiter shape has no legs, so no leg angles were fitted
+        names = self.FIT_PARAMS + self.LEG_ANGLES * (
+            p.leg_angles and fitted["lower_x_point"]
+        )
         p.param.update(
-            **{name: fitted[name] for name in self.FIT_PARAMS},
+            **{name: fitted[name] for name in names},
+            first_x_point=fitted["lower_x_point"],
             second_x_point=len(x_points) > 1,
             rx_upper=float(rx_upper),
             zx_upper=float(zx_upper),
@@ -412,8 +437,8 @@ class PlasmaShape(Viewer):
                 return
             self._create_gap_sliders()
 
-    def _on_second_x_point(self, event):
-        """Make the gap sliders those of a single or double null."""
+    def _on_x_points(self, event):
+        """Make the gap sliders those of the x-points the shape has."""
         if self.edit_by == self.EDIT_GAPS:
             self._create_gap_sliders()
 

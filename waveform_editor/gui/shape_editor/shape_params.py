@@ -9,6 +9,7 @@ from waveform_editor.gui.util import (
     FormattedEditableFloatSlider,
 )
 from waveform_editor.settings import NiceSettings, settings
+from waveform_editor.shape_editor.gaps.iter import GAP_POINTS
 
 # A shape to start from for each machine, taken from one of its discharges, as
 # (value, slider range) per parameter
@@ -90,6 +91,7 @@ class PlasmaShapeParams(Viewer):
         softbounds=[-1, 1],
         label="Triangularity",
     )
+    first_x_point = param.Boolean(default=True, label="First x-point")
     rx = param.Number(
         default=5.089,
         step=0.01,
@@ -113,6 +115,13 @@ class PlasmaShapeParams(Viewer):
     zx_upper = param.Number(
         default=3.346, step=0.01, softbounds=[2, 4], label="Second x-point height"
     )
+    leg_angles = param.Boolean(default=False, label="Leg angles at the x-point")
+    leg_angle_outer = param.Number(
+        default=20, step=0.5, bounds=(0, 90), label="Outer leg angle [deg]"
+    )
+    leg_angle_inner = param.Number(
+        default=120, step=0.5, bounds=(90, 180), label="Inner leg angle [deg]"
+    )
     n_desired_bnd_points = param.Integer(
         default=100,
         bounds=(3, 5000),
@@ -131,6 +140,27 @@ class PlasmaShapeParams(Viewer):
         default=False, label="Add additional weighted points"
     )
     extra_points_table = param.ClassSelector(class_=WeightedPointsTable)
+    # The strike points NICE is given as iso-flux points, ITER only, starting at the
+    # reference points its gaps 1 and 2 are measured from
+    strike_inner_enabled = param.Boolean(default=False, label="Inner strike point")
+    strike_inner_r = param.Number(
+        default=GAP_POINTS["gap1"][0], step=0.01, label="R [m]"
+    )
+    strike_inner_z = param.Number(
+        default=GAP_POINTS["gap1"][1], step=0.01, label="Z [m]"
+    )
+    strike_outer_enabled = param.Boolean(default=False, label="Outer strike point")
+    strike_outer_r = param.Number(
+        default=GAP_POINTS["gap2"][0], step=0.01, label="R [m]"
+    )
+    strike_outer_z = param.Number(
+        default=GAP_POINTS["gap2"][1], step=0.01, label="Z [m]"
+    )
+    strike_weight = param.Integer(
+        default=10,
+        bounds=(1, WeightedPointsTable.MAX_WEIGHT),
+        label="Strike-point weight",
+    )
 
     def __init__(self, **params):
         super().__init__(**params)
@@ -156,7 +186,14 @@ class PlasmaShapeParams(Viewer):
         self.param.update(
             **{name: value for name, (value, _) in shape.items() if name in self.param},
             second_x_point=False,
+            first_x_point=True,
+            leg_angles=False,
         )
+
+    @param.depends("first_x_point", watch=True)
+    def _without_first_x_point(self):
+        if not self.first_x_point:
+            self.second_x_point = False
 
     def _slider(self, n):
         """The widget of a parameter. The float sliders are kept, so that their
@@ -207,22 +244,85 @@ class PlasmaShapeParams(Viewer):
             margin=0,
         )
 
-    def second_x_point_input(self):
-        """The checkbox of the second x-point, which the gaps view has too."""
-        return pn.Row(
-            pn.widgets.Checkbox.from_param(self.param.second_x_point),
-            pn.widgets.TooltipIcon(
-                value=(
-                    "NICE inverse mode fits the target LCFS boundary points by "
-                    "penalizing flux differences, but does not impose X-point "
-                    "null constraints (∇ψ = 0). The resulting equilibrium is "
-                    "not guaranteed to form two X-points and may produce only "
-                    "1 or no X-points."
+    def strike_points(self):
+        """The (r, z) of the enabled strike points, by the gap measured from their
+        reference point. Only ITER's gaps define them, and only the legs of the
+        first x-point have them: a limiter shape keeps them for when it has one."""
+        if settings.nice.machine_preset != NiceSettings.PRESET_ITER:
+            return {}
+        if not self.first_x_point:
+            return {}
+        points = {
+            "gap1": (
+                self.strike_inner_enabled,
+                self.strike_inner_r,
+                self.strike_inner_z,
+            ),
+            "gap2": (
+                self.strike_outer_enabled,
+                self.strike_outer_r,
+                self.strike_outer_z,
+            ),
+        }
+        return {gap: (r, z) for gap, (enabled, r, z) in points.items() if enabled}
+
+    def strike_point_inputs(self):
+        """The inputs of the strike points, which the gaps view has."""
+
+        def row(side):
+            return pn.Row(
+                pn.widgets.Checkbox.from_param(
+                    self.param[f"strike_{side}_enabled"], width=150, align="center"
                 ),
-                align="center",
-                margin=(0, 0, 0, -10),
+                pn.widgets.FloatInput.from_param(
+                    self.param[f"strike_{side}_r"], width=90
+                ),
+                pn.widgets.FloatInput.from_param(
+                    self.param[f"strike_{side}_z"], width=90
+                ),
+                margin=0,
+            )
+
+        return _group(
+            "Strike points",
+            row("inner"),
+            row("outer"),
+            pn.widgets.IntInput.from_param(self.param.strike_weight, width=150),
+            # A limiter shape has no strike points
+            visible=(
+                settings.nice.param.machine_preset.rx() == NiceSettings.PRESET_ITER
+            )
+            & self.param.first_x_point.rx(),
+        )
+
+    def _checkbox(self, n, help_text, **kwargs):
+        return pn.Row(
+            pn.widgets.Checkbox.from_param(self.param[n]),
+            pn.widgets.TooltipIcon(
+                value=help_text, align="center", margin=(0, 0, 0, -10)
             ),
             margin=(0, 0, 5, 0),
+            **kwargs,
+        )
+
+    def x_point_inputs(self):
+        """The checkboxes of the x-points, which the gaps view has too."""
+        return pn.Row(
+            self._checkbox(
+                "first_x_point",
+                "Without an x-point, the shape is that of a limiter plasma: its "
+                "lower half mirrors its upper half.",
+            ),
+            self._checkbox(
+                "second_x_point",
+                "NICE inverse mode fits the target LCFS boundary points by "
+                "penalizing flux differences, but does not impose X-point "
+                "null constraints (∇ψ = 0). The resulting equilibrium is "
+                "not guaranteed to form two X-points and may produce only "
+                "1 or no X-points.",
+                visible=self.param.first_x_point.rx(),
+            ),
+            margin=0,
         )
 
     def __panel__(self):
@@ -243,9 +343,22 @@ class PlasmaShapeParams(Viewer):
             ),
             _group(
                 "X-point",
-                _slider("rx"),
-                _slider("zx"),
-                self.second_x_point_input(),
+                self.x_point_inputs(),
+                pn.FlexBox(
+                    _slider("rx"),
+                    _slider("zx"),
+                    _slider("leg_angles"),
+                    pn.FlexBox(
+                        _slider("leg_angle_outer"),
+                        _slider("leg_angle_inner"),
+                        visible=self.param.leg_angles.rx(),
+                        sizing_mode="stretch_width",
+                        margin=0,
+                    ),
+                    visible=self.param.first_x_point.rx(),
+                    sizing_mode="stretch_width",
+                    margin=0,
+                ),
                 pn.FlexBox(
                     _slider("rx_upper"),
                     _slider("zx_upper"),
