@@ -195,7 +195,7 @@ class PlasmaProfiles(Viewer):
         self.input_state = "edited"
         self.param.trigger("changed")
 
-    def load_from_ids(self, uri, time):
+    def load_from_ids(self, uri, time, occurrence):
         """Load profiles from IDS and mark as 'from IDS'."""
         if not uri:
             return
@@ -205,6 +205,7 @@ class PlasmaProfiles(Viewer):
                     "equilibrium",
                     time,
                     imas.ids_defs.CLOSEST_INTERP,
+                    occurrence,
                     lazy=True,
                 )
                 self._ids_dpressure_dpsi = eq.time_slice[0].profiles_1d.dpressure_dpsi
@@ -452,6 +453,7 @@ class PlasmaProperties(Viewer):
         """Load all scalar properties from the global IDS URI, then load profiles."""
         uri = self._ids_source.uri
         time = self._ids_source.time
+        occurrence = self._ids_source.occurrence
         if not uri:
             pn.state.notifications.warning("Please enter an IDS URI first.")
             return
@@ -461,6 +463,7 @@ class PlasmaProperties(Viewer):
                     "equilibrium",
                     time,
                     imas.ids_defs.CLOSEST_INTERP,
+                    occurrence,
                     lazy=True,
                 )
                 for attr, path in self._IDS_SCALAR_PATHS:
@@ -475,7 +478,7 @@ class PlasmaProperties(Viewer):
         except Exception as e:
             pn.state.notifications.error(f"Could not open IDS {uri}: {e}")
             return
-        self._profiles.load_from_ids(uri, time)
+        self._profiles.load_from_ids(uri, time, occurrence)
 
     def _load_plasma_properties(self, _event=None):
         self.ip = self._ip.resolved_value
