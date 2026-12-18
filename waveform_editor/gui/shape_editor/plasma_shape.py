@@ -361,6 +361,8 @@ class PlasmaShape(Viewer):
         """Fill the points table with every n-th boundary point of the copied target,
         the first one included, and all of its extra points. Thinning again replaces
         any points edited since."""
+        if self._copied_points is None:  # no target was copied yet
+            return
         n = self.point_stride
         r, z, weights, (extra_r, extra_z, extra_weights) = self._copied_points
         self.points_table.set_points(

@@ -21,3 +21,16 @@ def test_edit_as_points_stride():
 
     shape.point_stride = 1
     assert shape.points_table.get_points() == (r, z, w)
+
+
+def test_stride_before_edit_as_points():
+    shape = PlasmaShape()
+    shape.point_stride = 3  # nothing to thin yet
+    assert shape.points_table.get_points() == ([], [], [])
+
+    shape.reference.source = ReferenceShape.SOURCE_DEFAULT
+    shape.reference.set()
+    shape._edit_as_points()
+    r, z, w = shape.points_table.get_points()
+    n = shape.shape_params.n_desired_bnd_points
+    assert shape.is_points and len(r) == len(range(0, n, 3))
