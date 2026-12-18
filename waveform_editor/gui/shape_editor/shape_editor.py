@@ -652,8 +652,7 @@ class ShapeEditor(Viewer):
         target = outline_metrics(r, z) if max(r) > min(r) else {}
         gaps = MACHINE_GAPS.get(self.nice_settings.machine_preset)
         if gaps is not None:
-            inputs = gaps.shape_inputs(shape.target_x_points)
-            target.update(gaps.compute_gaps(r, z, **inputs))
+            target.update(gaps.compute_gaps(r, z, **shape.target_gap_inputs(gaps)))
         self.metrics.target = target
 
     def _update_metrics(self):
