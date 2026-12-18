@@ -17,9 +17,11 @@ class ConfirmModal(Viewer):
             name="No", button_type="primary", on_click=self._handle_no
         )
         self.message = pn.pane.Markdown("")
+        self.inputs = pn.Column(margin=0)
 
         content = pn.Column(
             self.message,
+            self.inputs,
             pn.Row(self.yes_button, self.no_button),
         )
 
@@ -27,8 +29,9 @@ class ConfirmModal(Viewer):
             content, open=False, show_close_button=False, background_close=False
         )
 
-    def show(self, message, *, on_confirm=None, on_cancel=None):
+    def show(self, message, *, on_confirm=None, on_cancel=None, inputs=()):
         self.message.object = message
+        self.inputs.objects = list(inputs)
         self.on_confirm = on_confirm
         self.on_cancel = on_cancel
         self.modal.show()
