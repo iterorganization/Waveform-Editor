@@ -20,7 +20,7 @@ def closest_outline_point(point, r, z, is_closed=True, facing=None):
         lies towards ``facing``.
     """
     point = np.asarray(point)
-    starts = np.column_stack([r, z])
+    starts = np.column_stack([r, z]).astype(float)  # typed points may be whole
     ends = np.roll(starts, -1, axis=0) if is_closed else starts[1:]
     starts = starts if is_closed else starts[:-1]
     segments = ends - starts
