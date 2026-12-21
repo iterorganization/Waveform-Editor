@@ -8,7 +8,7 @@ from waveform_editor.gui.shape_editor.shape_params import (
     MACHINE_SHAPES,
     PlasmaShapeParams,
 )
-from waveform_editor.gui.util import CARD_CSS, HR, EquilibriumInput
+from waveform_editor.gui.util import CARD_CSS, EquilibriumInput, horizontal_rule
 from waveform_editor.settings import DisplaySettings, NiceSettings, settings
 from waveform_editor.shape_editor.plasma_shape_calc import compute_outline_from_params
 
@@ -227,11 +227,7 @@ class ReferenceShape(Viewer):
                 margin=0,
             ),
             pn.Column(
-                pn.pane.HTML(
-                    HR,
-                    sizing_mode="stretch_width",
-                    margin=0,
-                ),
+                horizontal_rule(),
                 self._source_select,
                 pn.Column(
                     self.input_outline,

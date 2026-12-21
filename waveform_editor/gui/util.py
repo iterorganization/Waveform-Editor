@@ -29,8 +29,18 @@ def set_xml_parameter(xml_params, name, value):
 # Pixels wide of a slider or number input, which are put side by side where there is
 # room for them
 INPUT_WIDTH = 320
-# The line under or above a title
-HR = "<hr style='margin:4px 0 8px 0;border-color:#dee2e6;'>"
+
+
+def horizontal_rule(**kwargs):
+    """Create a horizontal rule in an HTML pane, for under or above a title.
+
+    Any keyword arguments are passed to pn.pane.HTML.
+    """
+    kwargs.setdefault("sizing_mode", "stretch_width")
+    kwargs.setdefault("margin", 0)
+    return pn.pane.HTML(
+        "<hr style='margin:4px 0 8px 0;border-color:#dee2e6;'>", **kwargs
+    )
 
 
 def card(title, *children, beside_title=(), **params):
@@ -53,11 +63,7 @@ def card(title, *children, beside_title=(), **params):
             sizing_mode="stretch_width",
             margin=0,
         ),
-        pn.pane.HTML(
-            HR,
-            sizing_mode="stretch_width",
-            margin=0,
-        ),
+        horizontal_rule(),
         *children,
         css_classes=["property-card", *params.pop("css_classes", [])],
         stylesheets=[CARD_CSS],
@@ -72,12 +78,7 @@ def group(title, *children, visible=True, divider=True):
         divider: Whether to show the divider
     """
     return pn.Column(
-        pn.pane.HTML(
-            HR,
-            sizing_mode="stretch_width",
-            margin=0,
-            visible=divider,
-        ),
+        horizontal_rule(visible=divider),
         pn.pane.HTML(f"<b>{title}</b>", sizing_mode="stretch_width", margin=0),
         pn.FlexBox(*children, margin=0),
         sizing_mode="stretch_width",

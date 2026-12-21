@@ -111,7 +111,7 @@ class PlasmaShape(Viewer):
         self.shape_params.extra_points_table = self.extra_points_table
         self.gap_sliders = pn.FlexBox(margin=0)
         edit_by = self.param.edit_by.rx()
-        no_points = self.points_table.param.points.rx().rx.pipe(len) == 0
+        no_points = self.points_table.param.points.rx.pipe(len) == 0
         param_by = self.param.param_by.rx()
         self._confirm_modal = ConfirmModal()
         stride_input = pn.Row(
@@ -250,25 +250,24 @@ class PlasmaShape(Viewer):
         # One event for the plot, so that it can be drawn once for several changes
         self._hold_redraw = False
         self._redraw_scheduled = False
-
-        def trigger_redraw():
-            self._redraw_scheduled = False
-            self.param.trigger("redraw")
-
-        def redraw(*events):
-            if self._hold_redraw or self._redraw_scheduled:
-                return
-            # After this event, so that the inputs of a view show before the slow
-            # plot, and once for all changes of the event
-            self._redraw_scheduled = True
-            pn.state.execute(trigger_redraw, schedule=True)
-
-        self.param.watch(redraw, ["shape_updated", "edit_by"])
-        self.reference.param.watch(redraw, ["preview", "source", "last_result"])
-        self.display_settings.param.watch(redraw, "show_reference_shape")
+        self.param.watch(self._redraw, ["shape_updated", "edit_by"])
+        self.reference.param.watch(self._redraw, ["preview", "source", "last_result"])
+        self.display_settings.param.watch(self._redraw, "show_reference_shape")
         # Last, because clearing the shape fires the watchers above
         self.nice_settings.param.watch(self._clear_reference, "machine_preset")
         self._clear_reference()
+
+    def _redraw(self, *events):
+        """Redraw the plot after this event, so that the inputs of a view show
+        before the slow plot, and once for all changes of the event."""
+        if self._hold_redraw or self._redraw_scheduled:
+            return
+        self._redraw_scheduled = True
+        pn.state.execute(self._trigger_redraw, schedule=True)
+
+    def _trigger_redraw(self):
+        self._redraw_scheduled = False
+        self.param.trigger("redraw")
 
     @pn.depends(
         "shape_params.param",
@@ -381,15 +380,6 @@ class PlasmaShape(Viewer):
         self.outline_r = self.outline_r + extra_r
         self.outline_z = self.outline_z + extra_z
 
-    def _fit_to_reference(self):
-        """Fit the parameterisation to the reference shape. The machine default is
-        a parameterized shape already."""
-        ref = self.reference
-        if ref.of_equilibrium:
-            self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
-        else:
-            self.shape_params.apply_machine_shape()
-
     def _on_fit_from(self, event):
         """Fit the parameterisation to the chosen shape, once confirmed."""
         source = event.new
@@ -400,19 +390,6 @@ class PlasmaShape(Viewer):
             f"Are you sure you want to fit the parameterisation to the "
             f"{source.lower()}? This discards any changes you made to it.",
             on_confirm=lambda: self._fit_from(source),
-        )
-
-    def _on_load(self, event):
-        """Load the free points from the chosen shape, once confirmed if there are
-        points to lose."""
-        source = event.new
-        if self.points_table.points.empty:
-            self._load_points(source)
-            return
-        self._confirm_modal.show(
-            f"Are you sure you want to load the points of the {source.lower()}? "
-            "This discards any changes you made.",
-            on_confirm=lambda: self._load_points(source),
         )
 
     def _fit_from(self, source):
@@ -429,29 +406,14 @@ class PlasmaShape(Viewer):
             self._fit_to(r, z, "the free points", x_points)
         self._on_view()  # the gap sliders start at the new shape
 
-    def _reduce_points(self):
-        """Keep every n-th free point, the first one included."""
-        r, z, weights = self.points_table.get_points()
-        n = self.point_stride
-        self.points_table.set_points(r[::n], z[::n], weights[::n])
-
-    def _load_points(self, source):
-        """Replace the free points by the boundary points of a shape, with its
-        weights and extra points."""
-        p = self.shape_params
-        if source == self.EDIT_REFERENCE:
-            r, z = list(self.reference.r), list(self.reference.z)
+    def _fit_to_reference(self):
+        """Fit the parameterisation to the reference shape. The machine default is
+        a parameterized shape already."""
+        ref = self.reference
+        if ref.of_equilibrium:
+            self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
         else:
-            r, z = compute_outline_from_params(**self._shape_arguments())
-        weights = [1] * len(r)
-        if p.weight_enabled:
-            weights = compute_gaussian_weights(
-                r, z, p.weight_position, p.weight_spread, p.weight_height
-            )
-        if p.extra_points_enabled:
-            extra_r, extra_z, extra_weights = self.extra_points_table.get_points()
-            r, z, weights = r + extra_r, z + extra_z, weights + extra_weights
-        self.points_table.set_points(r, z, weights)
+            self.shape_params.apply_machine_shape()
 
     def _fit_to(self, r, z, fitted_to, x_points=()):
         """Fit the parameterisation to an outline, warning when it misses it.
@@ -481,6 +443,43 @@ class PlasmaShape(Viewer):
             rx_upper=float(rx_upper),
             zx_upper=float(zx_upper),
         )
+
+    def _on_load(self, event):
+        """Load the free points from the chosen shape, once confirmed if there are
+        points to lose."""
+        source = event.new
+        if self.points_table.points.empty:
+            self._load_points(source)
+            return
+        self._confirm_modal.show(
+            f"Are you sure you want to load the points of the {source.lower()}? "
+            "This discards any changes you made.",
+            on_confirm=lambda: self._load_points(source),
+        )
+
+    def _load_points(self, source):
+        """Replace the free points by the boundary points of a shape, with its
+        weights and extra points."""
+        p = self.shape_params
+        if source == self.EDIT_REFERENCE:
+            r, z = list(self.reference.r), list(self.reference.z)
+        else:
+            r, z = compute_outline_from_params(**self._shape_arguments())
+        weights = [1] * len(r)
+        if p.weight_enabled:
+            weights = compute_gaussian_weights(
+                r, z, p.weight_position, p.weight_spread, p.weight_height
+            )
+        if p.extra_points_enabled:
+            extra_r, extra_z, extra_weights = self.extra_points_table.get_points()
+            r, z, weights = r + extra_r, z + extra_z, weights + extra_weights
+        self.points_table.set_points(r, z, weights)
+
+    def _reduce_points(self):
+        """Keep every n-th free point, the first one included."""
+        r, z, weights = self.points_table.get_points()
+        n = self.point_stride
+        self.points_table.set_points(r[::n], z[::n], weights[::n])
 
     # A double null has other gaps to fit to
     @pn.depends("edit_by", "param_by", "shape_params.second_x_point", watch=True)
