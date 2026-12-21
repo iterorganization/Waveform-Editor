@@ -1,0 +1,90 @@
+/* Table of weighted points. The theme needs !important to be overridden */
+.tabulator {
+    border: 1px solid #dee2e6 !important;
+    border-radius: 6px;
+    overflow: hidden !important;
+}
+
+.tabulator .tabulator-header,
+.tabulator .tabulator-header .tabulator-col {
+    background: var(--panel-background-color) !important;
+    border-right: none !important;
+}
+
+.tabulator .tabulator-header {
+    border-bottom: 2px solid var(--panel-primary-color) !important;
+}
+
+.tabulator .tabulator-row .tabulator-cell {
+    height: 36px !important;
+    border-right: none !important;
+    align-content: center;
+    color: var(--panel-on-background-color);
+}
+
+.tabulator .tabulator-cell[tabulator-field="#"],
+.tabulator .tabulator-col[tabulator-field="#"] {
+    padding-left: 12px !important;
+    color: #6c757d;
+}
+
+.tabulator .tabulator-row {
+    background: var(--panel-background-color) !important;
+}
+
+.tabulator .tabulator-row.tabulator-row-even {
+    background: rgba(128, 128, 128, 0.1) !important;
+}
+
+.tabulator .tabulator-row:hover {
+    background: rgba(128, 128, 128, 0.2) !important;
+}
+
+/* The points selected on the plot */
+.tabulator .tabulator-row.tabulator-selected {
+    background: color-mix(in srgb, var(--panel-primary-color) 25%, transparent) !important;
+}
+
+.tabulator .tabulator-cell.tabulator-editing input {
+    color: var(--panel-on-background-color) !important;
+}
+
+/* The sort arrows right after the title, rather than at the end of the column */
+.tabulator .tabulator-col-title-holder {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.tabulator .tabulator-col-title {
+    width: auto !important;
+    padding-right: 0 !important;
+}
+
+.tabulator .tabulator-col-sorter {
+    position: static !important;
+}
+
+.tabulator svg {
+    vertical-align: middle;
+}
+
+/* The column of the delete buttons cannot be sorted by */
+.tabulator .tabulator-col[tabulator-field="weight"] ~ .tabulator-col {
+    pointer-events: none;
+}
+
+.tabulator .tabulator-col[tabulator-field="weight"] ~ .tabulator-col .tabulator-col-sorter {
+    display: none !important;
+}
+
+/* Both sort directions, of which the one in use is highlighted */
+.tabulator .sort {
+    color: #adb5bd;
+    font-size: 10px;
+}
+
+.tabulator [aria-sort="ascending"] .sort-up,
+.tabulator [aria-sort="descending"] .sort-down {
+    color: var(--panel-primary-color);
+}
