@@ -490,17 +490,14 @@ class NicePlotter(Viewer):
         reference = shape.reference
         if reference.is_choosing:
             candidate = reference.candidate
-            if candidate is None:
-                return None
-            r, z, _ = candidate
-            return r, z
+            return (candidate.r, candidate.z) if candidate else None
         # In the reference shape view, the reference is the target shape itself
         if (
             self.display_settings.show_reference_shape
-            and reference.r is not None
+            and reference.shape is not None
             and not shape.is_reference
         ):
-            return reference.r, reference.z
+            return reference.shape.r, reference.shape.z
         return None
 
     @pn.depends(

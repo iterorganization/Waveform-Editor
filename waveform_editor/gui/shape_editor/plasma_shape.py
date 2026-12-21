@@ -232,10 +232,10 @@ class PlasmaShape(Viewer):
         self.param_r = self.param_z = self.param_weights = None
         if self.is_points:
             self.outline_r, self.outline_z = self.points_table.get_outline_coordinates()
-        elif self.reference.r is None:  # no reference shape is set yet
+        elif self.reference.shape is None:  # no reference shape is set yet
             self.outline_r = self.outline_z = None
         elif self.is_reference:
-            self._refine_shape(self.reference.r, self.reference.z)
+            self._refine_shape(self.reference.shape.r, self.reference.shape.z)
         else:
             self._refine_shape(*compute_outline_from_params(**self._shape_arguments()))
         self.has_shape = bool(self.outline_r and self.outline_z)
@@ -265,9 +265,9 @@ class PlasmaShape(Viewer):
         # The plot is drawn once, for all that changes
         self._hold_redraw = True
         try:
-            if not self.reference.of_equilibrium:  # the machine default
+            if self.reference.is_machine_default:
                 self.shape_params.apply_machine_shape()
-            self._fit_pending = self.reference.of_equilibrium
+            self._fit_pending = not self.reference.is_machine_default
             # Out of the way until the reference is changed again
             self.reference.source = ReferenceShape.SOURCE_NONE
             self._start_editing()
@@ -401,7 +401,7 @@ class PlasmaShape(Viewer):
         self.reference.is_target = event.new == self.EDIT_REFERENCE
         if event.new in (self.EDIT_SLIDERS, self.EDIT_GAPS) and self._fit_pending:
             self._fit_pending = False
-            ref = self.reference
+            ref = self.reference.shape
             self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
         if event.new == self.EDIT_GAPS:
             if self.nice_settings.machine_preset not in MACHINE_GAPS:

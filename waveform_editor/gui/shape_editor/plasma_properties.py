@@ -209,8 +209,8 @@ class PlasmaProfiles(Viewer):
                     lazy=True,
                     autoconvert=False,
                 )
-                # Manually convert DD3 (COCOS 11) to DD4 (COCOS 17), so we can still
-                # lazy load
+                # Convert DD3 (COCOS 11) to DD4 (COCOS 17)
+                # N.B. Cannot use imas.convert_ids because the IDS is lazy loaded
                 dd = imas.util.get_data_dictionary_version(eq)
                 sign = -1 if dd.startswith("3.") else 1
                 profiles = eq.time_slice[0].profiles_1d

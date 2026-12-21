@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 import imas
 import numpy as np
 import panel as pn
@@ -10,7 +12,18 @@ from waveform_editor.gui.shape_editor.shape_params import (
 )
 from waveform_editor.gui.util import EquilibriumInput, card
 from waveform_editor.settings import DisplaySettings, NiceSettings, settings
-from waveform_editor.shape_editor.plasma_shape_calc import compute_outline_from_params
+from waveform_editor.shape_editor.plasma_shape_calc import (
+    compute_outline_from_params,
+    x_points_from_params,
+)
+
+
+class Shape(NamedTuple):
+    """A plasma boundary: the points of its outline, and its x-points."""
+
+    r: list[float]
+    z: list[float]
+    x_points: list[tuple[float, float]]  # (r, z) of each x-point
 
 
 class ReferenceShape(Viewer):
@@ -31,8 +44,11 @@ class ReferenceShape(Viewer):
     last_result = param.Parameter(
         default=None, precedence=-1, doc="The converged equilibrium of the last run."
     )
-    preview = param.Parameter(
-        default=None, precedence=-1, doc="The (r, z, x-points) of the IDS loaded."
+    preview = param.ClassSelector(
+        class_=Shape, default=None, precedence=-1, doc="The shape of the IDS loaded."
+    )
+    shape = param.ClassSelector(
+        class_=Shape, default=None, precedence=-1, doc="The reference shape set."
     )
     display_settings = param.ClassSelector(class_=DisplaySettings, precedence=-1)
     is_target = param.Boolean(
@@ -51,10 +67,7 @@ class ReferenceShape(Viewer):
             nice_settings=settings.nice, display_settings=settings.display, **params
         )
         self._on_set = on_set
-        # The outline set, its x-points if known, and whether it is of an equilibrium
-        self.r = self.z = None
-        self.x_points = []
-        self.of_equilibrium = False
+        self.is_machine_default = False
         self.input_outline.param.watch(self._load_preview, "load")
         self._source_select = pn.widgets.Select.from_param(
             self.param.source,
@@ -74,21 +87,20 @@ class ReferenceShape(Viewer):
 
     @property
     def candidate(self):
-        """The (r, z, x-points) of the reference shape of the chosen source, None if no
-        source is chosen or it has no shape yet, such as an equilibrium IDS not
-        loaded."""
+        """The Shape of the reference of the chosen source, None if no source is chosen
+        or it has no shape yet, such as an equilibrium IDS not loaded."""
         if self.source == self.SOURCE_DEFAULT:
             shape = MACHINE_SHAPES[self.nice_settings.machine_preset]
-            r, z = compute_outline_from_params(
-                **{
-                    **{name: value for name, (value, _) in shape.items()},
-                    # A single null, as the parameterisation starts from
-                    "rx_upper": None,
-                    "zx_upper": None,
-                    "n_desired_bnd_points": self.shape_params.n_desired_bnd_points,
-                }
+            params = {
+                **{name: value for name, (value, _) in shape.items()},
+                # A single null, as the parameterisation starts from
+                "rx_upper": None,
+                "zx_upper": None,
+                "n_desired_bnd_points": self.shape_params.n_desired_bnd_points,
+            }
+            return Shape(
+                *compute_outline_from_params(**params), x_points_from_params(params)
             )
-            return r, z, []
         if self.source == self.SOURCE_IDS:
             return self.preview
         if self.source == self.SOURCE_RESULT and self.last_result is not None:
@@ -96,7 +108,7 @@ class ReferenceShape(Viewer):
         return None
 
     def _equilibrium_shape(self, equilibrium):
-        """The (r, z) of the boundary of a DD3 or DD4 equilibrium, and at most two of
+        """The Shape of the boundary of a DD3 or DD4 equilibrium, with at most two of
         its x-points."""
         time_slice = equilibrium.time_slice[0]
         is_dd3 = imas.util.get_data_dictionary_version(equilibrium).startswith("3.")
@@ -110,18 +122,18 @@ class ReferenceShape(Viewer):
         if is_dd3:
             points = [p for p in boundary.x_point if p.r > 0]
         else:
-            # The primary x-point is node 1, see the Data Dictionary, and another one on
+
+            def distance(node):
+                return np.hypot(r - node.r, z - node.z).min(initial=np.inf)
+
+            # The x-point nearest to the boundary is the primary one, and another one on
             # the boundary makes a double null
-            points = [
-                node
-                for i, node in enumerate(time_slice.contour_tree.node)
-                if node.critical_type == 1
-                and (
-                    i == 1 or (r.size and np.hypot(r - node.r, z - node.z).min() < 0.01)
-                )
-            ]
+            nodes = [n for n in time_slice.contour_tree.node if n.critical_type == 1]
+            nodes.sort(key=distance)
+            points = nodes[:1] + [n for n in nodes[1:] if distance(n) < 0.01]
         x_points = [(float(p.r), float(p.z)) for p in points][:2]
-        return list(r), list(z), x_points
+        # Lists, like all outlines of the plasma shape, which are joined with +
+        return Shape(list(r), list(z), x_points)
 
     def _update_sources(self, event=None):
         """Disable the sources there is nothing to take the reference from."""
@@ -136,12 +148,12 @@ class ReferenceShape(Viewer):
 
     def set(self, event=None):
         """Set the reference shape of the chosen source."""
-        r, z, x_points = self.candidate
-        if len(r) < 3:
+        shape = self.candidate
+        if len(shape.r) < 3:
             pn.state.notifications.error("The equilibrium has no boundary outline")
             return
-        self.r, self.z, self.x_points = list(r), list(z), x_points
-        self.of_equilibrium = self.source != self.SOURCE_DEFAULT
+        self.shape = shape
+        self.is_machine_default = self.source == self.SOURCE_DEFAULT
         self.origin = {
             self.SOURCE_DEFAULT: f"{self.nice_settings.machine_preset} default",
             self.SOURCE_RESULT: "NICE result",
@@ -154,9 +166,7 @@ class ReferenceShape(Viewer):
 
     def clear(self):
         """Have no reference shape, for one to be chosen first."""
-        self.r = self.z = None
-        self.x_points = []
-        self.param.update(origin="", source=self.SOURCE_NONE)
+        self.param.update(shape=None, origin="", source=self.SOURCE_NONE)
 
     @param.depends("source", watch=True)
     def _on_source(self):
