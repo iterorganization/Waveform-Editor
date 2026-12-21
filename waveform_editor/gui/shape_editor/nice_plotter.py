@@ -14,6 +14,7 @@ from bokeh.models import (
     ResetTool,
     WheelZoomTool,
 )
+from bokeh.palettes import Blues9
 from imas.ids_toplevel import IDSToplevel
 from panel.viewable import Viewer
 
@@ -112,6 +113,7 @@ class NicePlotter(Viewer):
     # Renderer of the editable points, set once the plot is first rendered
     _points_renderer = None
     _points_toolbar = None
+    _points_color_mapper = None
     _syncing_points = False
     _drawn_table = None  # the table whose points the plot shows
 
@@ -198,7 +200,13 @@ class NicePlotter(Viewer):
         # Static on purpose. The draw tool binds to this element's renderer, and
         # redrawing it either breaks the binding or feeds edits back into redraws.
         self.editable_points = hv.Points([], kdims=["r", "z"], vdims=["weight"]).opts(
-            color="blue",
+            color="weight",
+            cmap=Blues9[3::-1],
+            logz=True,
+            clim=(2, 3),
+            clipping_colors={"min": Blues9[5]},
+            line_color=Blues9[0],
+            line_width=1,
             size=8,
             marker="o",
             show_legend=False,
@@ -273,6 +281,7 @@ class NicePlotter(Viewer):
         """Keep hold of the renderer and the toolbar, so the points can be hidden
         without redrawing them, which would break the draw tool."""
         self._points_renderer = plot.handles.get("glyph_renderer")
+        self._points_color_mapper = plot.handles["color_color_mapper"]
         self._points_toolbar = plot.state.toolbar
         self._points_renderer.data_source.selected.on_change(
             "indices", self._on_points_selected
@@ -304,7 +313,7 @@ class NicePlotter(Viewer):
         if self._points_renderer is None or self._syncing_points or table is None:
             return
         r, z, weights = table.get_points()
-        data = {"r": r, "z": z, "weight": weights}
+        data = {"r": r, "z": z, "weight": weights, "color": weights}
 
         def apply():
             self._syncing_points = True
@@ -314,6 +323,7 @@ class NicePlotter(Viewer):
                 if table is not self._drawn_table or len(r) != len(source.data["r"]):
                     source.selected.indices = []
                 self._drawn_table = table
+                self._points_color_mapper.high = max(3, *weights)
                 source.data = data
             finally:
                 self._syncing_points = False
