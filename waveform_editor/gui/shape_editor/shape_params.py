@@ -4,7 +4,6 @@ from panel.viewable import Viewer
 
 from waveform_editor.gui.shape_editor.points_table import WeightedPointsTable
 from waveform_editor.gui.util import (
-    HR,
     FormattedEditableFloatSlider,
     group,
     side_by_side,
@@ -39,23 +38,6 @@ MACHINE_SHAPES = {
     },
 }
 
-# The symbol and unit of each parameter with a slider
-SYMBOLS = {
-    "a": ("a", "m"),
-    "center_r": ("R<sub>0</sub>", "m"),
-    "center_z": ("Z<sub>0</sub>", "m"),
-    "kappa": ("κ", ""),
-    "delta": ("δ", ""),
-    "rx": ("R<sub>x</sub>", "m"),
-    "zx": ("Z<sub>x</sub>", "m"),
-    "rx_upper": ("R<sub>x2</sub>", "m"),
-    "zx_upper": ("Z<sub>x2</sub>", "m"),
-    "n_desired_bnd_points": ("N", ""),
-    "weight_position": ("", "deg"),
-    "weight_spread": ("", "deg"),
-    "weight_height": ("", ""),
-}
-
 
 class PlasmaShapeParams(Viewer):
     """Helper class containing parameters to parameterize the plasma shape."""
@@ -67,6 +49,7 @@ class PlasmaShapeParams(Viewer):
         inclusive_bounds=(False, True),
         softbounds=[1, 2],
         label="Minor radius",
+        metadata={"symbol": "a", "unit": "m"},
     )
     center_r = param.Number(
         default=6.2,
@@ -75,9 +58,14 @@ class PlasmaShapeParams(Viewer):
         inclusive_bounds=(False, True),
         softbounds=[5, 7],
         label="Plasma centre radius",
+        metadata={"symbol": "R<sub>0</sub>", "unit": "m"},
     )
     center_z = param.Number(
-        default=0.545, step=0.01, softbounds=[0, 1.5], label="Plasma centre height"
+        default=0.545,
+        step=0.01,
+        softbounds=[0, 1.5],
+        label="Plasma centre height",
+        metadata={"symbol": "Z<sub>0</sub>", "unit": "m"},
     )
     kappa = param.Number(
         default=1.8,
@@ -86,6 +74,7 @@ class PlasmaShapeParams(Viewer):
         inclusive_bounds=(False, True),
         softbounds=[0, 3],
         label="Elongation",
+        metadata={"symbol": "κ"},
     )
     delta = param.Number(
         default=0.43,
@@ -93,6 +82,7 @@ class PlasmaShapeParams(Viewer):
         bounds=(-1, 1),
         softbounds=[-1, 1],
         label="Triangularity",
+        metadata={"symbol": "δ"},
     )
     rx = param.Number(
         default=5.089,
@@ -101,9 +91,14 @@ class PlasmaShapeParams(Viewer):
         inclusive_bounds=(False, True),
         softbounds=[4.5, 6],
         label="X-point radius",
+        metadata={"symbol": "R<sub>x</sub>", "unit": "m"},
     )
     zx = param.Number(
-        default=-3.346, step=0.01, softbounds=[-4, -2], label="X-point height"
+        default=-3.346,
+        step=0.01,
+        softbounds=[-4, -2],
+        label="X-point height",
+        metadata={"symbol": "Z<sub>x</sub>", "unit": "m"},
     )
     second_x_point = param.Boolean(default=False, label="Second X-point")
     rx_upper = param.Number(
@@ -113,29 +108,38 @@ class PlasmaShapeParams(Viewer):
         inclusive_bounds=(False, True),
         softbounds=[4.5, 6],
         label="Second X-point radius",
+        metadata={"symbol": "R<sub>x2</sub>", "unit": "m"},
     )
     zx_upper = param.Number(
-        default=3.346, step=0.01, softbounds=[2, 4], label="Second X-point height"
+        default=3.346,
+        step=0.01,
+        softbounds=[2, 4],
+        label="Second X-point height",
+        metadata={"symbol": "Z<sub>x2</sub>", "unit": "m"},
     )
     n_desired_bnd_points = param.Integer(
         default=100,
         bounds=(3, 5000),
         softbounds=[3, 200],
         label="Number of points",
+        metadata={"symbol": "N"},
     )
     weight_enabled = param.Boolean(default=False, label="Emphasize a region")
-    weight_position = param.Number(default=0, step=1, bounds=[0, 360], label="Position")
+    weight_position = param.Number(
+        default=0, step=1, bounds=[0, 360], label="Position", metadata={"unit": "deg"}
+    )
     weight_spread = param.Number(
-        default=15, step=0.5, softbounds=[1, 90], label="Spread"
+        default=15,
+        step=0.5,
+        softbounds=[1, 90],
+        label="Spread",
+        metadata={"unit": "deg"},
     )
     weight_height = param.Integer(default=10, softbounds=[1, 1000], label="Max weight")
     extra_points_enabled = param.Boolean(
         default=False, label="Add additional weighted points"
     )
     extra_points_table = param.ClassSelector(class_=WeightedPointsTable)
-    reference_values = param.Dict(
-        default={}, doc="The parameters fitted to the reference, marked on the sliders."
-    )
 
     def __init__(self, **params):
         super().__init__(**params)
@@ -163,16 +167,22 @@ class PlasmaShapeParams(Viewer):
             second_x_point=False,
         )
 
-    def _slider(self, n):
-        """The slider row of a parameter. The float sliders are kept, so that their
-        range can follow the machine."""
-        p = self.param[n]
-        if isinstance(p, param.Integer):
-            slider = pn.widgets.EditableIntSlider.from_param(p)
+    def _slider(self, name):
+        """The slider row of a parameter, with its symbol and unit from its metadata.
+        The float sliders are kept, so that their range can follow the machine."""
+        parameter = self.param[name]
+        if isinstance(parameter, param.Integer):
+            slider = pn.widgets.EditableIntSlider.from_param(parameter)
         else:
-            slider = self._sliders[n] = FormattedEditableFloatSlider.from_param(p)
-        reference = pn.bind(lambda values: values.get(n), self.param.reference_values)
-        return slider_row(slider, p.label, *SYMBOLS[n], reference)
+            slider = FormattedEditableFloatSlider.from_param(parameter)
+            self._sliders[name] = slider
+        metadata = parameter.metadata or {}
+        return slider_row(
+            slider,
+            parameter.label,
+            metadata.get("symbol", ""),
+            metadata.get("unit", ""),
+        )
 
     def boundary_points(self):
         """The number of points of a parameterized boundary."""
@@ -185,11 +195,8 @@ class PlasmaShapeParams(Viewer):
         def section(title, enabled, *children):
             """A checkbox under a line and a title, with the inputs it shows."""
             return pn.Column(
-                pn.pane.HTML(
-                    f"{HR}<b>{title}</b>",
-                    sizing_mode="stretch_width",
-                    margin=(8, 0, 0, 0),
-                ),
+                pn.layout.Divider(margin=(8, 0, 0, 0)),
+                pn.pane.HTML(f"<b>{title}</b>", margin=0),
                 pn.widgets.Checkbox.from_param(enabled, sizing_mode="stretch_width"),
                 pn.Column(
                     *children,

@@ -1,4 +1,5 @@
 import asyncio
+import html
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -10,7 +11,6 @@ from panel.viewable import Viewer
 
 STYLES = [(Path(__file__).parent / "styles" / "styles.css").read_text()]
 CARD_CSS = (Path(__file__).parent / "styles" / "property_card.css").read_text()
-SLIDER_CSS = (Path(__file__).parent / "styles" / "slider_row.css").read_text()
 
 
 def set_xml_parameter(xml_params, name, value):
@@ -97,43 +97,23 @@ def side_by_side(*columns, **params):
     )
 
 
-def slider_row(slider, label, symbol, unit, reference):
-    """An editable slider on one line: its label, slider, number input and unit.
+def slider_row(slider, label, symbol, unit):
+    """An editable slider with its symbol, and its unit beside it.
 
     Args:
-        slider: The editable slider, of which the parts are laid out.
-        label: What it sets.
-        symbol: HTML of the symbol of what it sets.
+        slider: The editable slider.
+        label: What it sets, shown on hover, and in place of a missing symbol.
+        symbol: HTML of the symbol of what it sets, or "" for none.
         unit: The unit of the value.
-        reference: The value to mark on the slider, or a reactive expression of it.
-            None for no mark.
     """
-
-    def mark(reference, start, end):
-        if reference is None or not start <= reference <= end:
-            return {}
-        position = 100 * (reference - start) / (end - start)
-        return {"--reference": f"{position:.2f}%", "--reference-opacity": "1"}
-
-    track, number = slider._slider, slider._value_edit
-    track.param.update(
-        styles=pn.bind(mark, reference, track.param.start, track.param.end),
-        stylesheets=[SLIDER_CSS],
-        align="center",
-        margin=(0, 10, 0, 6),
-    )
-    number.param.update(
-        css_classes=[],
-        stylesheets=[SLIDER_CSS],
-        sizing_mode=None,
-        width=84,
-        align="center",
+    name = f"<i>{symbol}</i>" if symbol else label
+    slider.param.update(
+        name=f'<span title="{html.escape(label)}">{name}</span>',
+        sizing_mode="stretch_width",
     )
     return pn.Row(
-        pn.pane.HTML(f"{label} <i>{symbol}</i>", width=155, align="center", margin=0),
-        track,
-        number,
-        pn.pane.HTML(unit, width=24, align="center", margin=(0, 0, 0, 8)),
+        slider,
+        pn.pane.HTML(unit, width=24, align="end", margin=(0, 0, 12, 8)),
         sizing_mode="stretch_width",
         margin=(0, 0, 8, 0),
     )

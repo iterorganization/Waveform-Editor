@@ -397,7 +397,6 @@ class PlasmaShape(Viewer):
             self._fit_to(ref.r, ref.z, "the reference shape", ref.x_points)
         else:
             self.shape_params.apply_machine_shape()
-        self.shape_params.reference_values = self._shape_arguments()
 
     def _on_fit_from(self, event):
         """Fit the parameterisation to the chosen shape, once confirmed."""
@@ -518,7 +517,6 @@ class PlasmaShape(Viewer):
         gaps = MACHINE_GAPS[self.nice_settings.machine_preset]
         self._gap_sliders = {}
         rows = []
-        references = self._shape_gaps(gaps, self.shape_params.reference_values)
         for key, value in self._shape_gaps(gaps, self._shape_arguments()).items():
             if value is None:
                 continue
@@ -535,10 +533,7 @@ class PlasmaShape(Viewer):
             # Only once let go, as it may miss on the way
             slider.param.watch(self._warn_missed_gaps, "value_throttled")
             self._gap_sliders[key] = slider
-            reference = references.get(key)
-            if reference is not None:
-                reference *= scale
-            rows.append(slider_row(slider, name, symbol, unit, reference))
+            rows.append(slider_row(slider, name, symbol, unit))
         self.gap_sliders.objects = rows
 
     def _gap_targets(self, gaps):
