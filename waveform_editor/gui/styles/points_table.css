@@ -45,6 +45,10 @@
     background: color-mix(in srgb, var(--panel-primary-color) 25%, transparent) !important;
 }
 
+.tabulator .tabulator-cell.tabulator-editing input {
+    color: var(--panel-on-background-color) !important;
+}
+
 /* The sort arrows right after the title, rather than at the end of the column */
 .tabulator .tabulator-col-title-holder {
     display: flex;

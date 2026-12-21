@@ -32,6 +32,7 @@ class WeightedPointsTable(param.Parameterized):
     COL_DELETE = "delete"
 
     points = param.DataFrame(default=pd.DataFrame(columns=[COL_R, COL_Z, COL_WEIGHT]))
+    selection = param.List(default=[], doc="The rows selected in the table")
 
     def __init__(self):
         super().__init__()
@@ -90,6 +91,7 @@ class WeightedPointsTable(param.Parameterized):
             on_click=self._on_delete_click,
             on_edit=self._on_edit,
         )
+        self._tabulator.param.watch(self._on_tabulator_selection, "selection")
         self._update_tabulator()
 
     def set_points(self, r, z, weights):
@@ -152,7 +154,10 @@ class WeightedPointsTable(param.Parameterized):
         """The positions, in those of get_points, of the points of the selected
         rows."""
         rows = list(self._valid_rows().index)
-        return [rows.index(i) for i in self._tabulator.selection if i in rows]
+        return [rows.index(i) for i in self.selection if i in rows]
+
+    def _on_tabulator_selection(self, event):
+        self.selection = event.new
 
     def _update_tabulator(self):
         """Update the Tabulator to reflect the current DataFrame."""

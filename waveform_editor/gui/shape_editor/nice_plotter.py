@@ -252,8 +252,7 @@ class NicePlotter(Viewer):
             self.plasma_shape.extra_points_table,
         ):
             table.param.watch(self._push_points_to_plot, "points")
-            # The Tabulator of the table
-            table.__panel__().param.watch(self._on_rows_selected, "selection")
+            table.param.watch(self._on_rows_selected, "selection")
 
         self.panel_layout = pn.Param(
             self.display_settings.param,
@@ -323,7 +322,7 @@ class NicePlotter(Viewer):
                 if table is not self._drawn_table or len(r) != len(source.data["r"]):
                     source.selected.indices = []
                 self._drawn_table = table
-                self._points_color_mapper.high = max(3, *weights)
+                self._points_color_mapper.high = max([3, *weights])
                 source.data = data
             finally:
                 self._syncing_points = False
