@@ -1,3 +1,4 @@
+import importlib.resources
 import logging
 import os
 from pathlib import Path
@@ -70,6 +71,9 @@ class NiceSettings(param.Parameterized):
     }
     # ruff: enable[E501]
 
+    # The NICE parameters of each preset
+    PRESET_PARAM_XML = {PRESET_ITER: "param_iter.xml", PRESET_WEST: "param_west.xml"}
+
     cluster = param.Selector(
         default=CUSTOM,
         objects=[CLUSTER_SDCC, CLUSTER_CEA, CUSTOM],
@@ -119,11 +123,17 @@ class NiceSettings(param.Parameterized):
         precedence=-1,
     )
 
+    custom_param_xml = param.String(
+        default="",
+        label="NICE parameter file",
+        doc="Path to the NICE parameter file of the Custom machine preset",
+    )
     xml_parameters = param.Dict(
         default={},
         label="NICE parameters",
-        doc="Values to set in NICE's param.xml, by parameter name. The parameters "
-        "the shape editor computes itself are not among them: it writes those last.",
+        doc="Values to set in NICE's parameter file, by machine preset and by "
+        "parameter name. The parameters the shape editor computes itself are not "
+        "among them",
     )
     mode = param.Selector(
         objects=[INVERSE_MODE, DIRECT_MODE], default=INVERSE_MODE, precedence=-1
@@ -147,7 +157,13 @@ class NiceSettings(param.Parameterized):
             md.param.watch(self._sync_custom_uri, ["uri"])
         self.param.watch(
             self._check_required_params_filled,
-            ["inv_executable", "dir_executable", "mode"],
+            [
+                "inv_executable",
+                "dir_executable",
+                "mode",
+                "machine_preset",
+                "custom_param_xml",
+            ],
         )
         self._update_presets()
 
@@ -155,9 +171,11 @@ class NiceSettings(param.Parameterized):
     def _update_presets(self):
         """Offer the presets of the cluster, with their URIs on it."""
         self._available_presets = self.PRESET_URIS.get(self.cluster, {})
-        presets = list(self._available_presets) or [self.CUSTOM]
+        presets = [*self._available_presets, self.CUSTOM]
+        if not self._available_presets:
+            presets = [*self.PRESET_PARAM_XML, self.CUSTOM]
         self.param.machine_preset.objects = presets
-        if self.machine_preset not in presets:
+        if self.machine_preset not in self._available_presets:
             self.machine_preset = presets[0]
         # Also when the preset is unchanged, its URIs are those of the new cluster
         self.set_machine_preset()
@@ -173,8 +191,34 @@ class NiceSettings(param.Parameterized):
         for md in self.machine_descriptions:
             md.uri = md.custom_uri if preset is None else preset.get(md.ids_name, "")
 
+    def has_custom_uris(self):
+        """Whether the machine descriptions are the user's, not those of a cluster."""
+        return self.machine_preset not in self._available_presets
+
+    def param_xml(self):
+        """The NICE parameters of the selected machine preset, as XML text."""
+        if self.machine_preset == self.CUSTOM:
+            return Path(self.custom_param_xml).read_text()
+        return (
+            importlib.resources.files("waveform_editor.shape_editor.xml_param")
+            .joinpath(self.PRESET_PARAM_XML[self.machine_preset])
+            .read_text()
+        )
+
+    def missing_param_xml(self):
+        """Whether the Custom machine preset has no NICE parameter file set."""
+        return self.machine_preset == self.CUSTOM and not self.custom_param_xml
+
+    def preset_xml_parameters(self):
+        """The NICE parameters set for the selected machine preset, by name."""
+        return self.xml_parameters.get(self.machine_preset, {})
+
+    def set_preset_xml_parameters(self, parameters):
+        """Set the NICE parameters of the selected machine preset, by name."""
+        self.xml_parameters = {**self.xml_parameters, self.machine_preset: parameters}
+
     def _check_required_params_filled(self, *events):
-        if not all(
+        if self.missing_param_xml() or not all(
             md.uri and md.loaded for md in self.machine_descriptions if md.required
         ):
             self.are_required_filled = False
@@ -191,8 +235,6 @@ class NiceSettings(param.Parameterized):
             md_name = f"md_{md.ids_name}"
             if md_name in params:
                 md.uri = md.custom_uri = params.pop(md_name)
-        if params.get("machine_preset") == self.CUSTOM:
-            params["cluster"] = self.CUSTOM
         if "cluster" in params:  # First, as the presets on offer depend on it
             self.cluster = params.pop("cluster")
         for key in list(params):
@@ -202,7 +244,7 @@ class NiceSettings(param.Parameterized):
         self.param.update(**params)
 
     def _sync_custom_uri(self, event):
-        if self.machine_preset == self.CUSTOM:
+        if self.has_custom_uris():
             event.obj.custom_uri = event.new
 
     def to_dict(self):

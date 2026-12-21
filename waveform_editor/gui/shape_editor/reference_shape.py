@@ -146,7 +146,8 @@ class ReferenceShape(Viewer):
             self.SOURCE_DEFAULT: f"{self.nice_settings.machine_preset} default",
             self.SOURCE_RESULT: "NICE result",
             self.SOURCE_IDS: (
-                f"{self.input_outline.uri} at t = {self.input_outline.time:g} s"
+                f"{self.input_outline.uri} (occurrence {self.input_outline.occurrence})"
+                f" at t = {self.input_outline.time:g} s"
             ),
         }[self.source]
         self._on_set()
@@ -176,6 +177,7 @@ class ReferenceShape(Viewer):
                     "equilibrium",
                     self.input_outline.time,
                     imas.ids_defs.CLOSEST_INTERP,
+                    self.input_outline.occurrence,
                     autoconvert=False,
                     lazy=True,
                 )

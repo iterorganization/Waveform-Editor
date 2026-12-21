@@ -10,7 +10,10 @@ from matplotlib.tri import LinearTriInterpolator, Triangulation
 def has_grid(equilibrium):
     """Whether an equilibrium holds the mesh of NICE."""
     grids = equilibrium.grids_ggd
-    return bool(len(grids) and len(grids[0].grid) and len(grids[0].grid[0].space))
+    if len(grids) == 0 or len(grids[0].grid) == 0 or len(grids[0].grid[0].space) == 0:
+        return False
+    objects = grids[0].grid[0].space[0].objects_per_dimension
+    return len(objects) > 0 and len(objects[0].object) > 0
 
 
 class NiceMesh:

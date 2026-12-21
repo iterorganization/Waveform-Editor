@@ -8,15 +8,7 @@ from bokeh.models.widgets.tables import NumberFormatter
 from panel.viewable import Viewer
 
 from waveform_editor.gui.util import card, set_xml_parameter
-from waveform_editor.settings import NiceSettings, settings
-
-# The NICE current group of each coil of a machine, in the order the coils appear in
-# its pf_active. Coils that share a group carry the same current, such as the four
-# divertor coils in each of WEST's divertor circuits.
-MACHINE_COIL_GROUPS = {
-    NiceSettings.PRESET_ITER: [0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-    NiceSettings.PRESET_WEST: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9, 10, 10, 10, 10],
-}
+from waveform_editor.settings import settings
 
 
 def current_limit(coil):
@@ -81,6 +73,12 @@ class CoilCurrents(Viewer):
     def __init__(self, **params):
         super().__init__(**params)
         self.nice_settings = settings.nice
+        self.limit_alert = pn.pane.Alert(
+            alert_type="danger",
+            visible=False,
+            sizing_mode="stretch_width",
+            margin=(10, 0),
+        )
 
         titles = {
             self.COIL_NAME: "Name",
@@ -188,24 +186,25 @@ class CoilCurrents(Viewer):
         self.coils = new_coils
         self._warn_exceeded()
 
-    def _warn_exceeded(self, coils=None):
-        """Warn about coils beyond their current limit"""
+    def _warn_exceeded(self):
+        """Warn about coils beyond their current limit, and list all of them in the
+        limit alert."""
+        beyond = [coil for coil in self.coils if coil.exceeds_limit]
+        lines = [
+            f"- {c.coil_name}: {c.current:.0f} A, limit {c.current_limit:.0f} A"
+            for c in beyond
+        ]
+        self.limit_alert.object = "\n".join(
+            ["**The following coils are beyond their current limit:**", "", *lines]
+        )
+        self.limit_alert.visible = bool(beyond)
 
-        if coils is None:
-            coils = self.coils
-        exceeded = [coil for coil in coils if coil.exceeds_limit]
-        if not exceeded:
-            return
-        if len(exceeded) == 1:
-            coil = exceeded[0]
-            message = (
-                f"{coil.coil_name} is at {coil.current:.0f} A, beyond its limit of "
-                f"{coil.current_limit:.0f} A."
+        if beyond:
+            pn.state.notifications.error(
+                "Some coils are beyond their current limit, "
+                "see the list below the flux map for more information.",
+                duration=10000,
             )
-        else:
-            names = ", ".join(coil.coil_name for coil in exceeded)
-            message = f"{len(exceeded)} coils are beyond their limit: {names}."
-        pn.state.notifications.warning(message, duration=10000)
 
     def _update_column_visibility(self, *events):
         """Show or hide the inverse-mode-only columns based on whether NICE is in
@@ -221,7 +220,7 @@ class CoilCurrents(Viewer):
             {
                 self.COIL_NAME: coil.coil_name,
                 self.FIX_CURRENT: coil.fix_current,
-                self.CURRENT: coil.current,
+                self.CURRENT: None if coil.current is None else round(coil.current),
                 self.PREV_CURRENT: coil.previous_current,
                 self.CURRENT_LIMIT: coil.current_limit,
                 self.PENALIZE_ZERO: coil.penalize_to_zero,
@@ -237,7 +236,7 @@ class CoilCurrents(Viewer):
             coil.fix_current = bool(event.value)
         elif event.column == self.CURRENT:
             coil.current = float(event.value)
-            self._warn_exceeded([coil])
+            self._warn_exceeded()
         elif event.column == self.PENALTY_WEIGHT:
             if float(event.value) <= 0:
                 pn.state.notifications.error(
@@ -324,32 +323,6 @@ class CoilCurrents(Viewer):
         """
         self._update_fixed_coils_in_xml(xml_params)
         self._update_penalization_in_xml(xml_params)
-
-    def write_coil_groups(self, xml_params: ET.Element):
-        """Write how the coils of the machine of the selected preset are grouped, as
-        the parameter file holds the groups of ITER.
-
-        Args:
-            xml_params: XML representing configuration parameters, which are updated
-                in-place.
-        """
-        groups = MACHINE_COIL_GROUPS.get(self.nice_settings.machine_preset)
-        if groups is None:
-            return
-        if len(groups) != len(self.coils):
-            raise ValueError(
-                f"The {self.nice_settings.machine_preset} machine description has "
-                f"{len(self.coils)} coils, but {len(groups)} coils are grouped for it."
-            )
-        set_xml_parameter(xml_params, "n_coil_group_index", len(groups))
-        set_xml_parameter(
-            xml_params, "coil_group_index", " ".join(str(group) for group in groups)
-        )
-        first_coils = [groups.index(group) for group in sorted(set(groups))]
-        set_xml_parameter(xml_params, "n_group_current_index", len(first_coils))
-        set_xml_parameter(
-            xml_params, "group_current_index", " ".join(map(str, first_coils))
-        )
 
     def _update_fixed_coils_in_xml(self, xml_params: ET.Element):
         """Update XML parameters indicating which coils are fixed based on
