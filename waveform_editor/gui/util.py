@@ -3,6 +3,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import imas
+import numpy as np
 import panel as pn
 import param
 from panel.custom import JSComponent
@@ -88,7 +89,7 @@ class EquilibriumInput(Viewer):
     uri = param.String(label="URI of the equilibrium IDS")
     occurrence = param.Integer(default=0, bounds=(0, None), label="Occurrence")
     time = param.Number(label="Time slice of the input equilibrium IDS")
-    times = param.List(default=[], doc="The times the IDS holds a slice for")
+    times = param.Array(default=np.array([]), doc="The times the IDS holds a slice for")
     load = param.Event(label="Load")
     reading = param.Boolean(doc="Whether an IDS is being read, which spins this input")
     step = param.Number(default=0.01, doc="A step of about one slice for the input")
@@ -122,7 +123,7 @@ class EquilibriumInput(Viewer):
                 pn.widgets.DiscreteSlider.from_param(
                     self.param.time,
                     name="",
-                    options=self.param.times.rx().rx.or_([0.0]),
+                    options=self._time_options,
                     show_value=False,
                     # Only once it is let go, as each time is loaded
                     throttled=True,
@@ -131,7 +132,7 @@ class EquilibriumInput(Viewer):
                     margin=(0, 0, 14, 0),
                 ),
                 margin=0,
-                visible=self.param.times.rx.bool(),
+                visible=self.param.times.rx().size > 0,
             ),
             css_classes=["property-card", "ids-source-card"],
             stylesheets=[CARD_CSS],
@@ -140,11 +141,16 @@ class EquilibriumInput(Viewer):
             loading=self.param.reading,
         )
 
+    @param.depends("times")
+    def _time_options(self):
+        """The times to choose from on the slider when loading an equilibrium"""
+        return self.times.tolist() or [self.time]
+
     @param.depends("typed_time", watch=True)
     def _snap_typed_time(self):
         """Take the slice closest to a typed time, since only the times the IDS holds
         a slice for can be chosen."""
-        if self.times and self.typed_time is not None:
+        if self.times.size and self.typed_time is not None:
             self.time = min(self.times, key=lambda time: abs(time - self.typed_time))
             # Show the snapped time, also when it leaves the typed time behind
             self.typed_time = self.time
@@ -173,26 +179,28 @@ class EquilibriumInput(Viewer):
         if len(self.times) > 1:
             self.step = (self.times[-1] - self.times[0]) / (len(self.times) - 1)
         self.reading = False
-        if self.times and self.time == self.times[0]:
+        if self.times.size and self.time == self.times[0]:
             await self._load_time()  # the time is unchanged, so not loaded by itself
-        elif self.times:
+        elif self.times.size:
             self.time = self.times[0]
 
     def _ids_times(self):
         """The times of the equilibrium IDS at the URI, empty when it cannot be read.
 
         Returns:
-            List of times.
+            Array of times.
         """
         if not self.uri:
-            return []
+            return np.array([])
         try:
             with imas.DBEntry(self.uri, "r") as entry:
-                ids = entry.get("equilibrium", self.occurrence, lazy=True)
-                return ids.time.tolist()
+                ids = entry.get(
+                    "equilibrium", self.occurrence, lazy=True, autoconvert=False
+                )
+                return ids.time.value
         except Exception as e:
             pn.state.notifications.error(f"Could not read {self.uri}: {e}")
-            return []
+            return np.array([])
 
 
 class WarningIndicator(pn.widgets.StaticText):
