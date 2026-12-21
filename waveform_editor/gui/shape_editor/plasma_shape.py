@@ -238,7 +238,7 @@ class PlasmaShape(Viewer):
             self._refine_shape(self.reference.shape.r, self.reference.shape.z)
         else:
             self._refine_shape(*compute_outline_from_params(**self._shape_arguments()))
-        self.has_shape = bool(self.outline_r and self.outline_z)
+        self.has_shape = self.outline_r is not None
         current = (self.outline_r, self.outline_z, self.param_weights)
         if not all(map(np.array_equal, previous, current)):
             self.param.trigger("shape_updated")
@@ -327,10 +327,10 @@ class PlasmaShape(Viewer):
         because NICE measures every point against the first one, so repeats of the
         first point would cancel out."""
         extra_r, extra_z = self.extra_points_table.get_outline_coordinates()
-        if not extra_r:
+        if extra_r is None:
             return
-        self.outline_r = self.outline_r + extra_r
-        self.outline_z = self.outline_z + extra_z
+        self.outline_r = np.concatenate([self.outline_r, extra_r])
+        self.outline_z = np.concatenate([self.outline_z, extra_z])
 
     def _edit_as_points(self, event=None):
         """Edit the target shape as it is, with its weights and extra points, as free

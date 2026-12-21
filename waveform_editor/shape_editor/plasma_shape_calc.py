@@ -15,7 +15,7 @@ def x_points_from_params(params):
     x_points = [(params["rx"], params["zx"])]
     if params["rx_upper"] is not None:
         x_points.append((params["rx_upper"], params["zx_upper"]))
-    return x_points
+    return np.array(x_points)
 
 
 def _divertor_leg(midplane, x_point, n_points):
@@ -82,7 +82,7 @@ def compute_outline_from_params(
         zx_upper: Height of that second x-point.
 
     Returns:
-        Tuple of (outline_r, outline_z) coordinate lists.
+        Tuple of (outline_r, outline_z) coordinate arrays.
     """
     points = []
     r0, z0 = center_r, center_z
@@ -125,7 +125,8 @@ def compute_outline_from_params(
     mean_z = sum(p[1] for p in points) / len(points)
     points.sort(key=lambda p: math.atan2(p[1] - mean_z, p[0] - mean_r))
 
-    return [p[0] for p in points], [p[1] for p in points]
+    r, z = np.array(points).T
+    return r, z
 
 
 def compute_gaussian_weights(r, z, position, spread, height):
@@ -167,7 +168,7 @@ def apply_point_weights(r, z, weights):
     Returns:
         Tuple of (weighted_r, weighted_z) with points duplicated per weight.
     """
-    return np.repeat(r, weights).tolist(), np.repeat(z, weights).tolist()
+    return np.repeat(r, weights), np.repeat(z, weights)
 
 
 def fit_shape_params(params, ranges, misfit):
@@ -235,7 +236,7 @@ def fit_params_to_outline(outline_r, outline_z, n_points, x_points=()):
     center_r = (r_max + r_min) / 2
     center_z = z[r.argmax()]
     top = z.argmax()
-    x_point = x_points[0] if x_points else (r[z.argmin()], z_min)
+    x_point = x_points[0] if len(x_points) else (r[z.argmin()], z_min)
     upper = x_points[1] if len(x_points) > 1 else (None, None)
     start = {
         "n_desired_bnd_points": n_points,

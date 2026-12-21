@@ -21,9 +21,9 @@ from waveform_editor.shape_editor.plasma_shape_calc import (
 class Shape(NamedTuple):
     """A plasma boundary: the points of its outline, and its x-points."""
 
-    r: list[float]
-    z: list[float]
-    x_points: list[tuple[float, float]]  # (r, z) of each x-point
+    r: np.ndarray
+    z: np.ndarray
+    x_points: np.ndarray  # a row of (r, z) for each x-point
 
 
 class ReferenceShape(Viewer):
@@ -131,9 +131,8 @@ class ReferenceShape(Viewer):
             nodes = [n for n in time_slice.contour_tree.node if n.critical_type == 1]
             nodes.sort(key=distance)
             points = nodes[:1] + [n for n in nodes[1:] if distance(n) < 0.01]
-        x_points = [(float(p.r), float(p.z)) for p in points][:2]
-        # Lists, like all outlines of the plasma shape, which are joined with +
-        return Shape(list(r), list(z), x_points)
+        x_points = np.array([(p.r, p.z) for p in points[:2]]).reshape(-1, 2)
+        return Shape(r, z, x_points)
 
     def _update_sources(self, event=None):
         """Disable the sources there is nothing to take the reference from."""
@@ -174,7 +173,7 @@ class ReferenceShape(Viewer):
         set."""
         if self.source == self.SOURCE_IDS:
             self.display_settings.show_reference_shape = True
-            if self.input_outline.times:  # an IDS entered before, loaded again
+            if self.input_outline.times.size:  # an IDS entered before, loaded again
                 self._load_preview()
         else:
             self.preview = None

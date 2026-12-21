@@ -1,4 +1,5 @@
 import imas
+import numpy as np
 
 from waveform_editor.gui.shape_editor.plasma_properties import PlasmaProperties
 from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape
@@ -36,8 +37,8 @@ def test_dd3_equilibrium():
     boundary.x_point[0].r, boundary.x_point[0].z = 2.0, -1.0
     boundary.x_point[1].r, boundary.x_point[1].z = 0.0, 0.0
     shape = set_reference(eq).shape
-    assert shape.r == [1.0, 2.0, 3.0]
-    assert shape.x_points == [(2.0, -1.0)]
+    np.testing.assert_array_equal(shape.r, [1.0, 2.0, 3.0])
+    np.testing.assert_array_equal(shape.x_points, [[2.0, -1.0]])
 
     separatrix = eq.time_slice[0].boundary_separatrix
     separatrix.outline.r = [4.0, 5.0, 6.0]
@@ -45,8 +46,8 @@ def test_dd3_equilibrium():
     separatrix.x_point.resize(1)
     separatrix.x_point[0].r, separatrix.x_point[0].z = 6.0, -3.0
     shape = set_reference(eq).shape
-    assert shape.r == [4.0, 5.0, 6.0]
-    assert shape.x_points == [(6.0, -3.0)]
+    np.testing.assert_array_equal(shape.r, [4.0, 5.0, 6.0])
+    np.testing.assert_array_equal(shape.x_points, [[6.0, -3.0]])
 
 
 def test_dd4_equilibrium():
@@ -67,8 +68,10 @@ def test_dd4_equilibrium():
     # A single null: only the primary x-point is on the boundary
     outline = time_slice.boundary.outline
     outline.r, outline.z = [6.0, 7.0, 8.0], [-3.0, 0.0, 1.0]
-    assert set_reference(eq).shape.x_points == [(6.0, -3.0)]
+    np.testing.assert_array_equal(set_reference(eq).shape.x_points, [[6.0, -3.0]])
 
     # A double null: the other x-point is on the boundary too
     outline.r, outline.z = [6.0, 7.0, 5.0], [-3.0, 0.0, 4.5]
-    assert set_reference(eq).shape.x_points == [(6.0, -3.0), (5.0, 4.5)]
+    np.testing.assert_array_equal(
+        set_reference(eq).shape.x_points, [[6.0, -3.0], [5.0, 4.5]]
+    )
