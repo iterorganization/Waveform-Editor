@@ -1,4 +1,5 @@
 import asyncio
+import html
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -65,44 +66,62 @@ def card(title, *children, beside_title=(), **params):
     )
 
 
-def group(title, *children, visible=True, divider=True):
-    """A group of inputs under a divider and a title
-
-    Args:
-        divider: Whether to show the divider
-    """
+def group(title, *children, visible=True):
+    """A shaded box with a title, holding inputs that belong together."""
     return pn.Column(
-        pn.pane.HTML(
-            HR,
-            sizing_mode="stretch_width",
-            margin=0,
-            visible=divider,
-        ),
-        pn.pane.HTML(f"<b>{title}</b>", sizing_mode="stretch_width", margin=0),
-        pn.FlexBox(*children, margin=0),
+        pn.pane.HTML(f"<b>{title}</b>", margin=(0, 0, 6, 0)),
+        *children,
+        css_classes=["input-group"],
+        stylesheets=[CARD_CSS],
         sizing_mode="stretch_width",
         margin=0,
         visible=visible,
     )
 
 
-def _resolve_width(width, stretch_width, params):
-    if stretch_width:
-        params.setdefault("sizing_mode", "stretch_width")
-        return None
-    return width
+def side_by_side(*columns, **params):
+    """Columns of groups next to each other, or below each other when narrow."""
+    return pn.FlexBox(
+        *(
+            pn.Column(
+                *column,
+                styles={"flex": "1 1 400px", "min-width": "0", "gap": "12px"},
+                margin=0,
+            )
+            for column in columns
+        ),
+        gap="12px",
+        sizing_mode="stretch_width",
+        margin=0,
+        **params,
+    )
+
+
+def slider_row(slider, label, symbol, unit):
+    """An editable slider with its symbol, and its unit beside it.
+
+    Args:
+        slider: The editable slider.
+        label: What it sets, shown on hover, and in place of a missing symbol.
+        symbol: HTML of the symbol of what it sets, or "" for none.
+        unit: The unit of the value.
+    """
+    name = f"<i>{symbol}</i>" if symbol else label
+    slider.param.update(
+        name=f'<span title="{html.escape(label)}">{name}</span>',
+        sizing_mode="stretch_width",
+    )
+    return pn.Row(
+        slider,
+        pn.pane.HTML(unit, width=24, align="end", margin=(0, 0, 12, 8)),
+        sizing_mode="stretch_width",
+        margin=(0, 0, 8, 0),
+    )
 
 
 class FormattedEditableFloatSlider(pn.widgets.EditableFloatSlider):
-    def __init__(self, format="1[.]000", width=450, stretch_width=False, **params):
-        width = _resolve_width(width, stretch_width, params)
-        super().__init__(format=format, width=width, **params)
-
-
-class FixedWidthEditableIntSlider(pn.widgets.EditableIntSlider):
-    def __init__(self, width=450, stretch_width=False, **params):
-        width = _resolve_width(width, stretch_width, params)
-        super().__init__(width=width, **params)
+    def __init__(self, format="1[.]000", **params):
+        super().__init__(format=format, **params)
 
 
 class EquilibriumInput(Viewer):

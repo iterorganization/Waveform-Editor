@@ -4,10 +4,10 @@ from panel.viewable import Viewer
 
 from waveform_editor.gui.shape_editor.points_table import WeightedPointsTable
 from waveform_editor.gui.util import (
-    INPUT_WIDTH,
-    FixedWidthEditableIntSlider,
     FormattedEditableFloatSlider,
     group,
+    side_by_side,
+    slider_row,
 )
 from waveform_editor.settings import NiceSettings, settings
 
@@ -49,6 +49,7 @@ class PlasmaShapeParams(Viewer):
         inclusive_bounds=(False, True),
         softbounds=[1, 2],
         label="Minor radius",
+        metadata={"symbol": "a", "unit": "m"},
     )
     center_r = param.Number(
         default=6.2,
@@ -56,10 +57,15 @@ class PlasmaShapeParams(Viewer):
         bounds=(0, None),
         inclusive_bounds=(False, True),
         softbounds=[5, 7],
-        label="Plasma center radius",
+        label="Plasma centre radius",
+        metadata={"symbol": "R<sub>0</sub>", "unit": "m"},
     )
     center_z = param.Number(
-        default=0.545, step=0.01, softbounds=[0, 1.5], label="Plasma center height"
+        default=0.545,
+        step=0.01,
+        softbounds=[0, 1.5],
+        label="Plasma centre height",
+        metadata={"symbol": "Z<sub>0</sub>", "unit": "m"},
     )
     kappa = param.Number(
         default=1.8,
@@ -68,6 +74,7 @@ class PlasmaShapeParams(Viewer):
         inclusive_bounds=(False, True),
         softbounds=[0, 3],
         label="Elongation",
+        metadata={"symbol": "κ"},
     )
     delta = param.Number(
         default=0.43,
@@ -75,6 +82,7 @@ class PlasmaShapeParams(Viewer):
         bounds=(-1, 1),
         softbounds=[-1, 1],
         label="Triangularity",
+        metadata={"symbol": "δ"},
     )
     rx = param.Number(
         default=5.089,
@@ -83,34 +91,49 @@ class PlasmaShapeParams(Viewer):
         inclusive_bounds=(False, True),
         softbounds=[4.5, 6],
         label="X-point radius",
+        metadata={"symbol": "R<sub>x</sub>", "unit": "m"},
     )
     zx = param.Number(
-        default=-3.346, step=0.01, softbounds=[-4, -2], label="X-point height"
+        default=-3.346,
+        step=0.01,
+        softbounds=[-4, -2],
+        label="X-point height",
+        metadata={"symbol": "Z<sub>x</sub>", "unit": "m"},
     )
-    second_x_point = param.Boolean(default=False, label="Second x-point")
+    second_x_point = param.Boolean(default=False, label="Second X-point")
     rx_upper = param.Number(
         default=5.089,
         step=0.01,
         bounds=(0, None),
         inclusive_bounds=(False, True),
         softbounds=[4.5, 6],
-        label="Second x-point radius",
+        label="Second X-point radius",
+        metadata={"symbol": "R<sub>x2</sub>", "unit": "m"},
     )
     zx_upper = param.Number(
-        default=3.346, step=0.01, softbounds=[2, 4], label="Second x-point height"
+        default=3.346,
+        step=0.01,
+        softbounds=[2, 4],
+        label="Second X-point height",
+        metadata={"symbol": "Z<sub>x2</sub>", "unit": "m"},
     )
     n_desired_bnd_points = param.Integer(
         default=100,
         bounds=(3, 5000),
         softbounds=[3, 200],
-        label="Number of boundary points",
+        label="Number of points",
+        metadata={"symbol": "N"},
     )
     weight_enabled = param.Boolean(default=False, label="Emphasize a region")
     weight_position = param.Number(
-        default=0, step=1, bounds=[0, 360], label="Position [deg]"
+        default=0, step=1, bounds=[0, 360], label="Position", metadata={"unit": "deg"}
     )
     weight_spread = param.Number(
-        default=15, step=0.5, softbounds=[1, 90], label="Spread [deg]"
+        default=15,
+        step=0.5,
+        softbounds=[1, 90],
+        label="Spread",
+        metadata={"unit": "deg"},
     )
     weight_height = param.Integer(default=10, softbounds=[1, 1000], label="Max weight")
     extra_points_enabled = param.Boolean(
@@ -144,60 +167,75 @@ class PlasmaShapeParams(Viewer):
             second_x_point=False,
         )
 
-    def _slider(self, n):
-        """The widget of a parameter. The float sliders are kept, so that their
-        range can follow the machine."""
-        p = getattr(self.param, n)
-        if isinstance(self.param[n], param.Boolean):
-            return pn.widgets.Checkbox.from_param(p, sizing_mode="stretch_width")
-        if isinstance(self.param[n], param.Integer):
-            return FixedWidthEditableIntSlider.from_param(p, width=INPUT_WIDTH)
-        self._sliders[n] = FormattedEditableFloatSlider.from_param(p, width=INPUT_WIDTH)
-        return self._sliders[n]
+    def _slider(self, name):
+        """The slider row of a parameter, with its symbol and unit from its metadata.
+        The float sliders are kept, so that their range can follow the machine."""
+        parameter = self.param[name]
+        if isinstance(parameter, param.Integer):
+            slider = pn.widgets.EditableIntSlider.from_param(parameter)
+        else:
+            slider = FormattedEditableFloatSlider.from_param(parameter)
+            self._sliders[name] = slider
+        metadata = parameter.metadata or {}
+        return slider_row(
+            slider,
+            parameter.label,
+            metadata.get("symbol", ""),
+            metadata.get("unit", ""),
+        )
 
-    def fine_tuning(self, boundary_points):
-        """The inputs that refine the boundary NICE is given.
+    def boundary_points(self):
+        """The number of points of a parameterized boundary."""
+        return group("Boundary points", self._slider("n_desired_bnd_points"))
 
-        Args:
-            boundary_points: Whether to show the number of boundary points, which only
-                a parameterized boundary has, or a reactive expression of it.
-        """
+    def fine_tuning(self):
+        """The inputs that refine the boundary NICE is given."""
         _slider = self._slider
+
+        def section(title, enabled, *children):
+            """A checkbox under a line and a title, with the inputs it shows."""
+            return pn.Column(
+                pn.layout.Divider(margin=(8, 0, 0, 0)),
+                pn.pane.HTML(f"<b>{title}</b>", margin=0),
+                pn.widgets.Checkbox.from_param(enabled, sizing_mode="stretch_width"),
+                pn.Column(
+                    *children,
+                    visible=enabled.rx(),
+                    sizing_mode="stretch_width",
+                    margin=(0, 10),
+                ),
+                sizing_mode="stretch_width",
+                margin=0,
+            )
+
         return pn.Column(
-            group(
-                "Boundary points",
-                _slider("n_desired_bnd_points"),
-                visible=boundary_points,
-            ),
-            group(
+            section(
                 "Emphasized region",
-                _slider("weight_enabled"),
-                pn.FlexBox(
+                self.param.weight_enabled,
+                pn.Column(
                     _slider("weight_position"),
                     _slider("weight_spread"),
                     _slider("weight_height"),
-                    visible=self.param.weight_enabled.rx(),
                     sizing_mode="stretch_width",
+                    max_width=600,  # as the table of extra points
                     margin=0,
                 ),
-                divider=boundary_points,
             ),
-            group(
+            section(
                 "Extra points",
-                _slider("extra_points_enabled"),
-                pn.Row(
-                    self.extra_points_table,
-                    visible=self.param.extra_points_enabled.rx(),
-                    sizing_mode="stretch_width",
-                ),
+                self.param.extra_points_enabled,
+                self.extra_points_table,
             ),
+            sizing_mode="stretch_width",
             margin=0,
         )
 
     def second_x_point_input(self):
         """The checkbox of the second x-point."""
         return pn.Row(
-            pn.widgets.Checkbox.from_param(self.param.second_x_point),
+            pn.widgets.Checkbox.from_param(
+                self.param.second_x_point, align="center", margin=(0, 10, 0, 0)
+            ),
             pn.widgets.TooltipIcon(
                 value=(
                     "NICE inverse mode fits the target LCFS boundary points by "
@@ -207,40 +245,42 @@ class PlasmaShapeParams(Viewer):
                     "1 or no X-points."
                 ),
                 align="center",
-                margin=(0, 0, 0, -10),
+                margin=0,
             ),
-            # Beside the buttons, in line with them
-            align="center",
-            margin=(0, 0, 8, 0),
+            margin=0,
         )
 
     def __panel__(self):
         _slider = self._slider
-        return pn.Column(
-            group(
-                "Size and position",
-                _slider("a"),
-                _slider("center_r"),
-                _slider("center_z"),
-            ),
-            group(
-                "Elongation and triangularity",
-                _slider("kappa"),
-                _slider("delta"),
-                # A double null takes its shape from its x-points instead
-                visible=self.param.second_x_point.rx.not_(),
-            ),
-            group(
-                "X-point",
-                _slider("rx"),
-                _slider("zx"),
-                pn.FlexBox(
-                    _slider("rx_upper"),
-                    _slider("zx_upper"),
-                    visible=self.param.second_x_point.rx(),
-                    sizing_mode="stretch_width",
-                    margin=0,
+        return side_by_side(
+            [
+                group(
+                    "Size and position",
+                    _slider("a"),
+                    _slider("center_r"),
+                    _slider("center_z"),
                 ),
-            ),
-            margin=0,
+                group(
+                    "Elongation and triangularity",
+                    _slider("kappa"),
+                    _slider("delta"),
+                    # A double null takes its shape from its x-points instead
+                    visible=self.param.second_x_point.rx.not_(),
+                ),
+            ],
+            [
+                group(
+                    "X-point",
+                    _slider("rx"),
+                    _slider("zx"),
+                    pn.Column(
+                        _slider("rx_upper"),
+                        _slider("zx_upper"),
+                        visible=self.param.second_x_point.rx(),
+                        sizing_mode="stretch_width",
+                        margin=0,
+                    ),
+                ),
+                self.boundary_points(),
+            ],
         )
