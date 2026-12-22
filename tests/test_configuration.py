@@ -343,6 +343,22 @@ def test_dump_globals():
     assert expected_dump.strip() == dumped_yaml.strip()
 
 
+def test_dump_segments():
+    """Check if segments are dumped as they were loaded."""
+    yaml_str = dedent(f"""
+    globals:
+      dd_version: {TEST_DD_VERSION}
+      machine_description: {{}}
+      segments:
+      - {{name: 3.1 ramp-up, start: -5, duration: 0.2}}
+      - {{name: 6.1 flat-top, duration: 5}}
+    ec_launchers:
+      ec_launchers/beam(1)/phase/angle: 1""")
+    config = WaveformConfiguration()
+    config.load_yaml(yaml_str)
+    assert yaml_str.strip() == config.dump().strip()
+
+
 def test_load_yaml_duplicate():
     """Check if configuration fails to load if there are duplicate entries."""
     yaml_str = """

@@ -66,6 +66,20 @@ These parameters can be changed under the "Edit Global Properties" tab in the GU
            nbi: imas:hdf5?path=machine_description2
            # Add other IDSs as needed
 
+*   **segments:** Optionally, the segments of the pulse can be stored, such as the 
+    ramp-up and the flat-top segments. Each segment has a unique ``name`` and a 
+    ``duration`` in seconds. The segments are listed in time order, and each starts 
+    when the previous one ends. The first segment may have a ``start`` time, which is 
+    set to 0 by default.
+
+    .. code-block:: yaml
+
+       globals:
+         segments:
+           - {name: ramp-up, start: 0, duration: 10}
+           - {name: flat-top, duration: 40}
+           - {name: ramp-down, duration: 10}
+
 Grouping Waveforms
 ------------------
 
@@ -94,7 +108,7 @@ a list of waveforms, or a single number (float or integer).
 
 *   **Waveform Definition:** The value associated with the key defines how the waveform evolves over time. It can take several forms:
 
-    1.  **List of Tendencies:** A YAML list defines a sequence of time-dependent segments, known as `Tendencies`. Each item in the list is a dictionary specifying the parameters for one tendency.
+    1.  **List of Tendencies:** A YAML list defines a sequence of `Tendencies`, each describing a part of the waveform in time. Each item in the list is a dictionary specifying the parameters for one tendency.
 
         .. code-block:: yaml
 

@@ -4,6 +4,7 @@ from pytest import approx
 from tests.conftest import TEST_DD_VERSION
 from waveform_editor.configuration import WaveformConfiguration
 from waveform_editor.derived_waveform import DerivedWaveform
+from waveform_editor.segments import Segment
 from waveform_editor.tendencies.constant import ConstantTendency
 from waveform_editor.tendencies.linear import LinearTendency
 from waveform_editor.tendencies.periodic.sawtooth_wave import SawtoothWaveTendency
@@ -277,6 +278,36 @@ def test_load_yaml_globals_invalid_machine_description(yaml_parser):
     """
     with pytest.raises(ValueError):
         yaml_parser.load_yaml(yaml_str)
+
+
+def test_load_yaml_globals_segments(yaml_parser, config):
+    yaml_str = """
+    globals:
+      segments:
+      - {name: 3.1 ramp-up, start: 1, duration: 0.2}
+      - {name: 6.1 flat-top, duration: 5}
+    """
+    yaml_parser.load_yaml(yaml_str)
+    assert config.globals.segments.start == 1
+    assert config.globals.segments.items == [
+        Segment("3.1 ramp-up", 0.2),
+        Segment("6.1 flat-top", 5),
+    ]
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        "[{name: a, duration: 4}, {name: b, start: 4, duration: 1}]",
+        "[{name: a, duration: 0}]",
+        "[{duration: 4}]",
+        "[{name: a, end: 4}]",
+        "[{name: a, duration: 4}, {name: a, duration: 1}]",
+    ],
+)
+def test_load_yaml_globals_invalid_segments(yaml_parser, segments):
+    with pytest.raises(ValueError):
+        yaml_parser.load_yaml(f"globals:\n  segments: {segments}")
 
 
 def test_load_yaml_globals_dd_version_only(yaml_parser, config):
