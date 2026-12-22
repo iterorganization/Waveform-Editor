@@ -486,7 +486,8 @@ Once a reference shape is set, choose how to edit the target shape before you st
     a notification warns you if the closest shape misses a gap.
 
 * **Free points**: A table of free points with their R, Z and weight, which you can
-  move, add and delete. **Load** replaces the points in the table by those of the
+  move, add and delete. **Add point** adds an empty row at the bottom of the table, to
+  fill in the R and Z of a new point. **Load** replaces the points in the table by those of the
   **Reference shape** or the **Parameterisation**, including their weights and extra
   points. **Reduce** keeps 1 in every n points of the table, with n set when you confirm.
   **Clear** removes all points.

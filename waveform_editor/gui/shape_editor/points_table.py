@@ -69,8 +69,8 @@ class WeightedPointsTable(param.Parameterized):
             row_height=36,
             configuration={
                 "headerSortElement": SORT_ICON,
-                # The empty row makes them mixed types, which are sorted as text,
-                # and it stays at the bottom to add a point in
+                # An added row makes them mixed types, which are sorted as text,
+                # and it stays at the bottom until its R and Z are filled in
                 "columns": [
                     {
                         "field": column,
@@ -163,30 +163,31 @@ class WeightedPointsTable(param.Parameterized):
         """Update the Tabulator to reflect the current DataFrame."""
         points = self.points[[self.COL_R, self.COL_Z, self.COL_WEIGHT]]
         rows = [(n, *row) for n, row in enumerate(points.itertuples(index=False), 1)]
-        # An empty row to add a point in, once the last one has its R and Z
-        if not rows or "" not in rows[-1][1:3]:
-            rows.append(("", "", "", 1))
         self._tabulator.value = pd.DataFrame(
             rows,
             columns=(self.COL_NUMBER, self.COL_R, self.COL_Z, self.COL_WEIGHT),
             dtype=object,  # allows mixed types
         )
 
+    def add_point(self):
+        """Add an empty row at the bottom, to fill in the R and Z of a new point."""
+        new_row = pd.DataFrame([{self.COL_R: "", self.COL_Z: "", self.COL_WEIGHT: 1}])
+        self.points = pd.concat(
+            [self.points.astype(object), new_row], ignore_index=True
+        )
+        self._update_tabulator()
+
     def _on_delete_click(self, event):
         if event.column == self.COL_DELETE:
-            n_data_rows = len(self.points)
-            if event.row < n_data_rows:
-                df = self.points.copy()
-                df = df.drop(index=event.row).reset_index(drop=True)
-                # The rows after it move up, so the selection would be off by one
-                self._tabulator.selection = []
-                self.param.update(points=df)
-                self._update_tabulator()
+            df = self.points.drop(index=event.row).reset_index(drop=True)
+            # The rows after it move up, so the selection would be off by one
+            self._tabulator.selection = []
+            self.param.update(points=df)
+            self._update_tabulator()
 
     def _on_edit(self, event):
         """Handle edits in the weighted points tabulator."""
         df = self.points.copy()
-        is_empty_row = event.row >= len(df)
 
         # Convert columns to object dtype to allow mixed types
         for col in [self.COL_R, self.COL_Z, self.COL_WEIGHT]:
@@ -200,11 +201,7 @@ class WeightedPointsTable(param.Parameterized):
                 pn.state.notifications.error(
                     f"Weight must be a whole number between 1 and {self.MAX_WEIGHT}"
                 )
-                prev = (
-                    self.points.iloc[event.row][self.COL_WEIGHT]
-                    if not is_empty_row
-                    else 1
-                )
+                prev = self.points.iloc[event.row][self.COL_WEIGHT]
                 self._tabulator.value.at[event.row, self.COL_WEIGHT] = prev
                 self._tabulator.param.trigger("value")
                 return
@@ -213,20 +210,8 @@ class WeightedPointsTable(param.Parameterized):
                 self._tabulator.param.trigger("value")
             value = rounded
 
-        if is_empty_row:
-            new_row = {self.COL_R: "", self.COL_Z: "", self.COL_WEIGHT: 1}
-            new_row[event.column] = value
-            df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
-        else:
-            df.at[event.row, event.column] = value
-
+        df.at[event.row, event.column] = value
         self.points = df
-
-        edited_row = df.iloc[event.row]
-        is_last_row = event.row == len(df) - 1
-        row_now_complete = edited_row[self.COL_R] != "" and edited_row[self.COL_Z] != ""
-        if is_last_row and row_now_complete:
-            self._update_tabulator()
 
     def get_outline_coordinates(self):
         """Generate outline coordinates from weighted points.

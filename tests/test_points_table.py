@@ -13,3 +13,12 @@ def test_selection_follows_tabulator():
 
     table.select([0, 1])
     assert table.selection == [0, 1]
+
+
+def test_add_point():
+    # An added row only counts as a point once its R and Z are filled in
+    table = PlasmaShape().points_table
+    table.set_points([5], [0], [2])
+    table.add_point()
+    assert len(table.__panel__().value) == 2
+    assert table.get_points() == ([5], [0], [2])
