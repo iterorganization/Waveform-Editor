@@ -85,13 +85,11 @@ def side_by_side(*columns, **params):
     """Columns of groups next to each other, or below each other when narrow."""
     return pn.FlexBox(
         *(
-            # Not a Column, whose hidden scroll button would add to the gap below it
-            pn.FlexBox(
+            pn.Column(
                 *column,
-                flex_direction="column",
-                flex_wrap="nowrap",
-                gap="12px",
-                styles={"flex": "1 1 400px", "min-width": "0"},
+                styles={"flex": "1 1 400px", "min-width": "0", "gap": "12px"},
+                # Its unused scroll button would otherwise add a gap below the groups
+                stylesheets=[".scroll-button { display: none; }"],
                 margin=0,
             )
             for column in columns
