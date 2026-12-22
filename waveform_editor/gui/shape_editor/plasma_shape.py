@@ -247,10 +247,6 @@ class PlasmaShape(Viewer):
             self._confirm_modal,
             margin=(15, 20, 12, 20),
         )
-        # One event for the plot, so that it can be drawn once for several changes
-        self._hold_redraw = False
-        self._redraw_scheduled = False
-        self.param.watch(self._redraw, ["shape_updated", "edit_by"])
         self.reference.param.watch(self._redraw, ["preview", "source", "last_result"])
         self.display_settings.param.watch(self._redraw, "show_reference_shape")
         # Last, because clearing the shape fires the watchers above
@@ -258,15 +254,6 @@ class PlasmaShape(Viewer):
         self._clear_reference()
 
     def _redraw(self, *events):
-        """Redraw the plot after this event, so that the inputs of a view show
-        before the slow plot, and once for all changes of the event."""
-        if self._hold_redraw or self._redraw_scheduled:
-            return
-        self._redraw_scheduled = True
-        pn.state.execute(self._trigger_redraw, schedule=True)
-
-    def _trigger_redraw(self):
-        self._redraw_scheduled = False
         self.param.trigger("redraw")
 
     @pn.depends(
@@ -293,6 +280,7 @@ class PlasmaShape(Viewer):
         current = (self.outline_r, self.outline_z, self.param_weights)
         if not all(map(np.array_equal, previous, current)):
             self.param.trigger("shape_updated")
+        self._redraw()
 
     @property
     def target_x_points(self):
@@ -313,16 +301,11 @@ class PlasmaShape(Viewer):
     def _take_reference(self):
         """Give NICE the reference shape just set, as it is, and fit the
         parameterisation to it."""
-        # The plot is drawn once, for all that changes
-        self._hold_redraw = True
-        try:
+        with pn.io.hold():
             self._fit_to_reference()
             # Out of the way until the reference is changed again
             self.reference.source = ReferenceShape.SOURCE_NONE
             self._start_editing()
-        finally:
-            self._hold_redraw = False
-            self.param.trigger("redraw")
 
     def _clear_reference(self, event=None):
         """Start without a reference shape, for one to be chosen first."""
