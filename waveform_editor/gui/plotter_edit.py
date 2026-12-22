@@ -9,6 +9,8 @@ from panel.viewable import Viewer
 from ruamel.yaml import YAML
 
 from waveform_editor.derived_waveform import DerivedWaveform
+from waveform_editor.gui.plotter_view import plot_segments
+from waveform_editor.segments import Segments
 from waveform_editor.tendencies.points.piecewise import PiecewiseLinearTendency
 from waveform_editor.util import State
 from waveform_editor.waveform import Waveform
@@ -20,6 +22,7 @@ class PlotterEdit(Viewer):
     plotted_waveform: Waveform = param.ClassSelector(
         class_=(Waveform, DerivedWaveform), allow_refs=True
     )
+    segments = param.ClassSelector(class_=Segments)
 
     def __init__(self, editor, **params):
         super().__init__(**params)
@@ -36,7 +39,7 @@ class PlotterEdit(Viewer):
         self.ylabel = "Value"
         self.update_plot()
 
-    @param.depends("plotted_waveform", watch=True)
+    @param.depends("plotted_waveform", "segments.param", watch=True)
     def update_plot(self):
         """Update the plot"""
         if self._update_plot_from_drag:
@@ -44,7 +47,7 @@ class PlotterEdit(Viewer):
 
         if isinstance(self.plotted_waveform, DerivedWaveform):
             try:
-                self.pane.object = self.main_curve()
+                self.pane.object = plot_segments(self.segments) * self.main_curve()
             except Exception as e:
                 self.editor.error_message = str(e)
                 self.editor.alert_type = "danger"
@@ -62,7 +65,7 @@ class PlotterEdit(Viewer):
         ]
         if not pwl_tendencies:
             # No need for a CurveEdit stream, just show the whole waveform:
-            self.pane.object = self.main_curve()
+            self.pane.object = plot_segments(self.segments) * self.main_curve()
 
         else:
             # Create a single Curve, which is a stitched together version of all
@@ -86,7 +89,8 @@ class PlotterEdit(Viewer):
                 streams=[self.point_stream],
             )
 
-            overlay = hv.DynamicMap(self.main_curve, streams=[self.pipe]) * edit_points
+            curve = hv.DynamicMap(self.main_curve, streams=[self.pipe])
+            overlay = plot_segments(self.segments) * curve * edit_points
             self.pane.object = overlay.opts(
                 opts.Curve(line_width=2, color=hv.Cycle().values[0]),
                 opts.Points(color="black", size=10, tools=["box_select"]),
