@@ -185,7 +185,16 @@ class PlasmaShapeParams(Viewer):
             group(
                 "Extra points",
                 _slider("extra_points_enabled"),
-                pn.Row(
+                pn.Column(
+                    pn.widgets.Button(
+                        name="Add point",
+                        description="Add a row at the bottom of the table",
+                        button_type="primary",
+                        button_style="outline",
+                        icon="plus",
+                        on_click=lambda event: self.extra_points_table.add_point(),
+                        margin=(0, 0, 8, 0),
+                    ),
                     self.extra_points_table,
                     visible=self.param.extra_points_enabled.rx(),
                     sizing_mode="stretch_width",

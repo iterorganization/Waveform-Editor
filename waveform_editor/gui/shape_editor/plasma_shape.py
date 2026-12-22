@@ -170,6 +170,15 @@ class PlasmaShape(Viewer):
             ),
             pn.Column(
                 pn.Row(
+                    pn.widgets.Button(
+                        name="Add point",
+                        description="Add a row at the bottom of the table",
+                        **BUTTON_STYLE,
+                        icon="plus",
+                        stylesheets=[ICON_CSS],
+                        on_click=lambda event: self.points_table.add_point(),
+                        margin=(0, 10, 8, 0),
+                    ),
                     pn.widgets.MenuButton(
                         name="Load",
                         icon="download",

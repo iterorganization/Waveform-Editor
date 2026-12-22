@@ -14,6 +14,7 @@ from bokeh.models import (
     ResetTool,
     WheelZoomTool,
 )
+from bokeh.palettes import Blues9
 from imas.ids_toplevel import IDSToplevel
 from panel.viewable import Viewer
 
@@ -112,7 +113,9 @@ class NicePlotter(Viewer):
     # Renderer of the editable points, set once the plot is first rendered
     _points_renderer = None
     _points_toolbar = None
+    _points_color_mapper = None
     _syncing_points = False
+    _drawn_table = None  # the table whose points the plot shows
 
     # Bokeh cannot hold the aspect of the machine while it resizes, so the plot has a
     # fixed size, which is changed by dragging the handle beside it
@@ -197,7 +200,13 @@ class NicePlotter(Viewer):
         # Static on purpose. The draw tool binds to this element's renderer, and
         # redrawing it either breaks the binding or feeds edits back into redraws.
         self.editable_points = hv.Points([], kdims=["r", "z"], vdims=["weight"]).opts(
-            color="blue",
+            color="weight",
+            cmap=Blues9[3::-1],
+            logz=True,
+            clim=(2, 3),
+            clipping_colors={"min": Blues9[5]},
+            line_color=Blues9[0],
+            line_width=1,
             size=8,
             marker="o",
             show_legend=False,
@@ -243,6 +252,7 @@ class NicePlotter(Viewer):
             self.plasma_shape.extra_points_table,
         ):
             table.param.watch(self._push_points_to_plot, "points")
+            table.param.watch(self._on_rows_selected, "selection")
 
         self.panel_layout = pn.Param(
             self.display_settings.param,
@@ -270,7 +280,11 @@ class NicePlotter(Viewer):
         """Keep hold of the renderer and the toolbar, so the points can be hidden
         without redrawing them, which would break the draw tool."""
         self._points_renderer = plot.handles.get("glyph_renderer")
+        self._points_color_mapper = plot.handles["color_color_mapper"]
         self._points_toolbar = plot.state.toolbar
+        self._points_renderer.data_source.selected.on_change(
+            "indices", self._on_points_selected
+        )
         self._on_points_table_change()
 
     def _update_points_visibility(self, *events):
@@ -298,17 +312,23 @@ class NicePlotter(Viewer):
         if self._points_renderer is None or self._syncing_points or table is None:
             return
         r, z, weights = table.get_points()
-        data = {"r": r, "z": z, "weight": weights}
+        data = {"r": r, "z": z, "weight": weights, "color": weights}
 
         def apply():
             self._syncing_points = True
             try:
-                self._points_renderer.data_source.data = data
+                source = self._points_renderer.data_source
+                # Another point may be at the place of the selected one
+                if table is not self._drawn_table or len(r) != len(source.data["r"]):
+                    source.selected.indices = []
+                self._drawn_table = table
+                self._points_color_mapper.high = max([3, *weights])
+                source.data = data
             finally:
                 self._syncing_points = False
 
         # Scheduled, so that the document lock is held while the model is changed
-        pn.state.execute(apply)
+        pn.state.execute(apply, schedule=True)
 
     def _on_point_draw(self, data):
         """Write points added, dragged or deleted on the plot back to the table."""
@@ -320,6 +340,27 @@ class NicePlotter(Viewer):
             self.plasma_shape.active_points_table.set_points(r, z, weights)
         finally:
             self._syncing_points = False
+
+    def _on_points_selected(self, attr, old, new):
+        """Highlight the points selected on the plot in their table."""
+        shape = self.plasma_shape
+        for table in (shape.points_table, shape.extra_points_table):
+            table.select(new if table is shape.active_points_table else [])
+
+    def _on_rows_selected(self, *events):
+        """Highlight the points of the rows selected in the table on the plot."""
+        table = self.plasma_shape.active_points_table
+        if self._points_renderer is None or table is None:
+            return
+        indices = table.selected_points()
+
+        def apply():
+            selected = self._points_renderer.data_source.selected
+            # The plot may have selected them itself
+            if selected.indices != indices:
+                selected.indices = indices
+
+        pn.state.execute(apply, schedule=True)
 
     def _capture_figure(self, plot, element):
         """Keep hold of the figure, so its ranges can follow the machine preset."""
