@@ -32,6 +32,8 @@ def set_xml_parameter(xml_params, name, value):
 INPUT_WIDTH = 320
 # The line under or above a title
 HR = "<hr style='margin:4px 0 8px 0;border-color:#dee2e6;'>"
+# A vertical line between buttons
+DIVIDER = "<div style='height:24px;border-left:1px solid #dee2e6'></div>"
 
 
 def card(title, *children, beside_title=(), **params):
@@ -83,9 +85,13 @@ def side_by_side(*columns, **params):
     """Columns of groups next to each other, or below each other when narrow."""
     return pn.FlexBox(
         *(
-            pn.Column(
+            # Not a Column, whose hidden scroll button would add to the gap below it
+            pn.FlexBox(
                 *column,
-                styles={"flex": "1 1 400px", "min-width": "0", "gap": "12px"},
+                flex_direction="column",
+                flex_wrap="nowrap",
+                gap="12px",
+                styles={"flex": "1 1 400px", "min-width": "0"},
                 margin=0,
             )
             for column in columns
@@ -98,25 +104,23 @@ def side_by_side(*columns, **params):
 
 
 def slider_row(slider, label, symbol, unit):
-    """An editable slider with its symbol, and its unit beside it.
+    """An editable slider named by its symbol and unit, such as "a [m]".
 
     Args:
         slider: The editable slider.
         label: What it sets, shown on hover, and in place of a missing symbol.
         symbol: HTML of the symbol of what it sets, or "" for none.
-        unit: The unit of the value.
+        unit: The unit of the value, or "" for none.
     """
     name = f"<i>{symbol}</i>" if symbol else label
+    if unit:
+        name += f" [{unit}]"
     slider.param.update(
         name=f'<span title="{html.escape(label)}">{name}</span>',
         sizing_mode="stretch_width",
-    )
-    return pn.Row(
-        slider,
-        pn.pane.HTML(unit, width=24, align="end", margin=(0, 0, 12, 8)),
-        sizing_mode="stretch_width",
         margin=(0, 0, 8, 0),
     )
+    return slider
 
 
 class FormattedEditableFloatSlider(pn.widgets.EditableFloatSlider):

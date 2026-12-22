@@ -9,6 +9,7 @@ from waveform_editor.gui.shape_editor.reference_shape import ReferenceShape
 from waveform_editor.gui.shape_editor.shape_params import PlasmaShapeParams
 from waveform_editor.gui.util import (
     CARD_CSS,
+    DIVIDER,
     FormattedEditableFloatSlider,
     group,
     side_by_side,
@@ -36,7 +37,6 @@ MENU_CSS = """
     border: solid currentColor; border-width: 0 1.5px 1.5px 0;
 }
 """
-DIVIDER = "<div style='height:24px;border-left:1px solid #dee2e6'></div>"
 # Gaps are shown in their unit, converted from metres
 GAP_SCALE = {"m": 1, "cm": 100}
 

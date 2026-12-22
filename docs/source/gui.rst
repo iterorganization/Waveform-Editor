@@ -474,9 +474,8 @@ Once a reference shape is set, choose how to edit the target shape before you st
 * **Parameterisation**: Generates the shape from a set of geometric parameters. When a
   reference shape is set, the parameters are fitted to it. **Fit from** fits them again
   to the **Reference shape** or to the **Free points**, after asking you to confirm. A
-  notification warns you when the fit misses by more than 0.5 cm. The blue mark under a
-  slider is the value of the reference shape. Switch between two ways to edit the
-  parameters:
+  notification warns you when the fit misses by more than 0.5 cm. Switch between two
+  ways to edit the parameters:
 
   * **Shape parameters**: The minor radius, the plasma centre, the elongation, the
     triangularity and the x-point. Alternatively, you can enable **Second X-point** for
