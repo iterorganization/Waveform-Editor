@@ -8,9 +8,18 @@ from waveform_editor.gui.shape_editor.shape_params import (
     MACHINE_SHAPES,
     PlasmaShapeParams,
 )
-from waveform_editor.gui.util import EquilibriumInput, card
+from waveform_editor.gui.util import CARD_CSS, EquilibriumInput, horizontal_rule
 from waveform_editor.settings import DisplaySettings, NiceSettings, settings
 from waveform_editor.shape_editor.plasma_shape_calc import compute_outline_from_params
+
+# The title of the card, which opens and closes it
+TITLE_CSS = """
+:host .bk-btn {
+    display: flex; align-items: center; gap: 4px; width: 100%; padding: 0;
+    font-weight: bold; text-align: left; overflow-wrap: anywhere;
+    background: none !important; border: none; box-shadow: none;
+}
+"""
 
 
 class ReferenceShape(Viewer):
@@ -37,6 +46,9 @@ class ReferenceShape(Viewer):
     display_settings = param.ClassSelector(class_=DisplaySettings, precedence=-1)
     is_target = param.Boolean(
         precedence=-1, doc="Whether the target shape is the reference itself."
+    )
+    is_open = param.Boolean(
+        default=True, precedence=-1, doc="Whether the inputs to set one are shown."
     )
     origin = param.String(precedence=-1, doc="Where the reference is from.")
     shape_params = param.ClassSelector(class_=PlasmaShapeParams)
@@ -138,12 +150,19 @@ class ReferenceShape(Viewer):
             ),
         }[self.source]
         self._on_set()
+        self.is_open = False
 
     def clear(self):
         """Have no reference shape, for one to be chosen first."""
         self.r = self.z = None
         self.x_points = []
-        self.param.update(origin="", source=self.SOURCE_NONE)
+        self.param.update(origin="", source=self.SOURCE_NONE, is_open=True)
+
+    @param.depends("is_open", watch=True)
+    def _on_close(self):
+        """Closing cancels the choice of another reference shape."""
+        if not self.is_open:
+            self.source = self.SOURCE_NONE
 
     @param.depends("source", watch=True)
     def _on_source(self):
@@ -184,36 +203,59 @@ class ReferenceShape(Viewer):
         )
 
     def __panel__(self):
-        return card(
-            self.param.origin.rx().rx.pipe(
-                lambda origin: (
-                    f"Reference shape: {origin}" if origin else "Reference shape"
-                )
-            ),
+        is_open = self.param.is_open.rx()
+        return pn.Column(
             pn.Row(
-                self._source_select,
-                self.show_input(align="center", margin=(0, 0, 8, 0)),
-                margin=0,
-            ),
-            pn.Column(
-                self.input_outline,
-                visible=self.param.source.rx() == self.SOURCE_IDS,
+                pn.widgets.Button(
+                    name=self.param.origin.rx().rx.pipe(
+                        lambda origin: (
+                            f"Reference shape: {origin}"
+                            if origin
+                            else "Reference shape"
+                        )
+                    ),
+                    icon=is_open.rx.where("chevron-down", "chevron-right"),
+                    button_type="light",
+                    stylesheets=[TITLE_CSS],
+                    on_click=lambda event: self.param.update(is_open=not self.is_open),
+                    sizing_mode="stretch_width",
+                    align="center",
+                    margin=0,
+                ),
+                self.show_input(align="center", margin=(0, 0, 0, 10)),
                 sizing_mode="stretch_width",
                 margin=0,
             ),
-            pn.widgets.Button(
-                name="Set reference shape",
-                button_type="primary",
-                # Until there is a reference shape to set
-                disabled=pn.bind(
-                    lambda source, preview: (
-                        source == self.SOURCE_NONE
-                        or (source == self.SOURCE_IDS and preview is None)
-                    ),
-                    self.param.source,
-                    self.param.preview,
+            pn.Column(
+                horizontal_rule(),
+                self._source_select,
+                pn.Column(
+                    self.input_outline,
+                    visible=self.param.source.rx() == self.SOURCE_IDS,
+                    sizing_mode="stretch_width",
+                    margin=0,
                 ),
+                pn.widgets.Button(
+                    name="Set reference shape",
+                    button_type="primary",
+                    # Until there is a reference shape to set
+                    disabled=pn.bind(
+                        lambda source, preview: (
+                            source == self.SOURCE_NONE
+                            or (source == self.SOURCE_IDS and preview is None)
+                        ),
+                        self.param.source,
+                        self.param.preview,
+                    ),
+                    margin=0,
+                    on_click=self.set,
+                ),
+                visible=is_open,
+                sizing_mode="stretch_width",
                 margin=0,
-                on_click=self.set,
             ),
+            css_classes=["property-card"],
+            stylesheets=[CARD_CSS],
+            sizing_mode="stretch_width",
+            margin=(0, 0, 12, 0),
         )
