@@ -11,6 +11,7 @@ from waveform_editor.gui.editor import WaveformEditor
 from waveform_editor.gui.io.manager import IOManager
 from waveform_editor.gui.plotter_edit import PlotterEdit
 from waveform_editor.gui.plotter_view import PlotterView
+from waveform_editor.gui.segments_editor import SegmentsEditor
 from waveform_editor.gui.selector.confirm_modal import ConfirmModal
 from waveform_editor.gui.selector.rename_modal import RenameModal
 from waveform_editor.gui.selector.selector import WaveformSelector
@@ -79,8 +80,9 @@ class WaveformEditorGui(param.Parameterized):
 
         # Main views: view and edit tabs
         self.editor = WaveformEditor(self.config)
-        self.plotter_view = PlotterView()
-        self.plotter_edit = PlotterEdit(self.editor)
+        segments = self.config.globals.segments
+        self.plotter_view = PlotterView(segments=segments)
+        self.plotter_edit = PlotterEdit(self.editor, segments=segments)
         globals_editor = pn.Param(
             self.config.globals.param,
             show_name=False,
@@ -92,6 +94,7 @@ class WaveformEditorGui(param.Parameterized):
                 }
             },
         )
+        globals_editor = pn.Column(globals_editor, SegmentsEditor(segments))
         self.shape_editor = ShapeEditor(self)
         self.tabs = pn.Tabs(
             ("View Waveforms", self.plotter_view),
