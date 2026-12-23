@@ -339,6 +339,20 @@ class SettingsModal(Viewer):
                     pn.Param(self.nice_settings.param.environment, show_name=False),
                 ),
             ),
+            self._section_label("Output"),
+            self._settings_section(
+                pn.Row(
+                    pn.widgets.Checkbox.from_param(
+                        self.nice_settings.param.extract_linear_model
+                    ),
+                    pn.widgets.TooltipIcon(
+                        value=self.nice_settings.param.extract_linear_model.doc,
+                        align="center",
+                        margin=(0, 0, 0, -10),
+                    ),
+                    margin=(5, 10),
+                ),
+            ),
             self._parameters_section(),
         )
 

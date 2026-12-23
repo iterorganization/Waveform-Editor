@@ -578,6 +578,11 @@ class ShapeEditor(Viewer):
         set_xml_parameter(
             xml_params, "algoMode", 11 if self.nice_settings.is_direct_mode else 31
         )
+        set_xml_parameter(
+            xml_params,
+            "outputForControl",
+            int(self.nice_settings.extract_linear_model),
+        )
         start = self.communicator.start_mode(self.nice_settings.is_direct_mode)
         if from_scratch:
             start = Start.SCRATCH
@@ -688,14 +693,11 @@ class ShapeEditor(Viewer):
         }
 
     @param.depends(
-        "nice_settings.mode",
+        "nice_settings.param",  # NICE only reads its XML parameters on start
         "nice_settings.md_pf_active.uri",
         "nice_settings.md_pf_passive.uri",
         "nice_settings.md_wall.uri",
         "nice_settings.md_iron_core.uri",
-        "nice_settings.machine_preset",  # NICE only reads its XML parameters on start
-        "nice_settings.custom_param_xml",
-        "nice_settings.xml_parameters",
         watch=True,
     )
     async def stop_nice(self, event=None):
