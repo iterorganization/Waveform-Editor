@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 LINSPACE = "Linspace"
+SEGMENT = "Segments"
 CSVFILE = "CSV File"
 MANUALINPUT = "Manual"
 IDS_EXPORT = "IDS"
@@ -20,7 +21,7 @@ PNG_EXPORT = "PNG"
 PCSSP_EXPORT = "PCSSP XML"
 DEFAULT = "Default"
 
-TIME_MODES = [LINSPACE, CSVFILE, MANUALINPUT]
+TIME_MODES = [LINSPACE, SEGMENT, CSVFILE, MANUALINPUT]
 TIME_MODES_FOR_PNG = [DEFAULT, *TIME_MODES]
 
 
@@ -39,6 +40,7 @@ class FileExporter(param.Parameterized):
     linspace_start = param.Number(default=0.0)
     linspace_stop = param.Number(default=1.0)
     linspace_num = param.Integer(default=101)
+    segment = param.Selector(objects=[])
     csvfile = param.Bytes()
     time_array_input = param.String()
 
@@ -164,6 +166,14 @@ class FileExporter(param.Parameterized):
                     self.param.linspace_num, name="Num points", width=100
                 ),
             ),
+            SEGMENT: pn.Row(
+                pn.widgets.Select.from_param(
+                    self.param.segment, name="Segment", width=200
+                ),
+                pn.widgets.NumberInput.from_param(
+                    self.param.linspace_num, name="Num points", width=100
+                ),
+            ),
             CSVFILE: pn.widgets.FileInput.from_param(self.param.csvfile),
             MANUALINPUT: pn.widgets.TextInput.from_param(
                 self.param.time_array_input, placeholder="e.g. 1,2,3,4,5", onkeyup=True
@@ -175,6 +185,10 @@ class FileExporter(param.Parameterized):
         """Description of the selected time mode."""
         return {
             LINSPACE: "Linearly spaced time array. Start and Stop are both included.",
+            SEGMENT: (
+                "Linearly spaced time array over a single segment. Its start and end "
+                "are both included."
+            ),
             CSVFILE: (
                 "Upload a CSV file with time points. The file should contain a "
                 "single line, with values separated by commas."
@@ -183,12 +197,16 @@ class FileExporter(param.Parameterized):
             DEFAULT: "Automatically determine the time array for each waveform.",
         }[self.time_mode]
 
-    @param.depends("time_mode", "output", "csvfile", "time_array_input", watch=True)
+    @param.depends(
+        "time_mode", "output", "segment", "csvfile", "time_array_input", watch=True
+    )
     def _export_disabled(self):
         """Determine if the export button is enabled or disabled."""
         message = ""
         if not self.output:
             message = "Missing output URI/path"
+        elif self.time_mode == SEGMENT and not self.segment:
+            message = "No segments defined"
         elif self.time_mode == CSVFILE and not bool(self.csvfile):
             message = "No or empty CSV file uploaded"
         elif self.time_mode == MANUALINPUT:
@@ -209,6 +227,10 @@ class FileExporter(param.Parameterized):
             return np.linspace(
                 self.linspace_start, self.linspace_stop, self.linspace_num
             )
+        elif self.time_mode == SEGMENT:
+            times = self.main_gui.config.globals.segments.times()
+            start, end = next((s, e) for name, s, e in times if name == self.segment)
+            return np.linspace(start, end, self.linspace_num)
         elif self.time_mode == CSVFILE:
             if not self.csvfile:
                 raise ValueError("Please select a CSV file for the time basis.")
@@ -249,6 +271,9 @@ class FileExporter(param.Parameterized):
         """Show the export modal dialog"""
         config = self.main_gui.config
         self.param.update(linspace_start=config.start, linspace_stop=config.end)
+        names = [segment.name for segment in config.globals.segments.items]
+        self.param.segment.objects = names
+        self.segment = names[0] if names else None
         self.modal.show()
 
     def _close(self, event=None):
