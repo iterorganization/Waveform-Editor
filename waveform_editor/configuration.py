@@ -36,8 +36,9 @@ class WaveformConfiguration(param.Parameterized):
         # Trigger has_changed boolean when a global param is changed
         for param_name in self.globals.param:
             self.globals.param.watch(self._set_changed, param_name)
+        self.globals.segments.param.watch(self._set_changed, ["start", "items"])
 
-    def _set_changed(self, event):
+    def _set_changed(self, *events):
         self.has_changed = True
 
     def __getitem__(self, key):
