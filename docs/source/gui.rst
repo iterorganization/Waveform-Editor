@@ -431,7 +431,7 @@ applied to every run.
 
 .. note::
 
-  With ``outputForControl`` set to 1, NICE writes the A, B and C matrices of the
+  With **Extract linear model** checked, NICE writes the A, B and C matrices of the
   linearized model as text files, relative to the directory the waveform editor was
   started from. In direct mode these are ``output/linModA.txt``, ``output/linModB.txt``
   and ``output/linModC.txt``, which are overwritten on every run. In inverse mode they

@@ -135,6 +135,12 @@ class NiceSettings(param.Parameterized):
         "parameter name. The parameters the shape editor computes itself are not "
         "among them",
     )
+    extract_linear_model = param.Boolean(
+        default=False,
+        label="Extract linear model",
+        doc="Let NICE write the matrices of the linearized model to disk. The matrices "
+        "are stored in the 'output/' directory in the current working directory.",
+    )
     mode = param.Selector(
         objects=[INVERSE_MODE, DIRECT_MODE], default=INVERSE_MODE, precedence=-1
     )
