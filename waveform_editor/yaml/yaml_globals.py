@@ -45,8 +45,9 @@ class YamlGlobals(param.Parameterized):
 
     def get(self):
         """Return all parameters wrapped under 'globals' key."""
-        values = {p: getattr(self, p) for p in self.param if p != "name"}
-        values["segments"] = self.segments.dump()
-        if not values["segments"]:  # so that files without segments stay as they are
-            del values["segments"]
+        # TODO: Comments in the globals are lost on save, as they are rebuilt here
+        names = [p for p in self.param if p not in ("name", "segments")]
+        values = {p: getattr(self, p) for p in names}
+        if self.segments.items:  # no empty segment list in files without segments
+            values["segments"] = self.segments.dump()
         return {"globals": values}
